@@ -33,4 +33,8 @@
     <string name="account_signed_in_title">Новый вход в ваш аккаунт Ondaero</string>
     <string name="account_signed_in_text">Вошло устройство %1$s. Не вы? Удалите его в Настройки → Устройства.</string>
     <string name="account_signed_in_recovery">Устройство %1$s вошло по новому коду из письма, без подтверждения. Не вы? Удалите его в Настройки → Устройства.</string>
+    <string name="account_signed_in_as">Аккаунт Ondaero: %1$s</string>
+    <string name="account_sign_out">Выйти на этом устройстве</string>
+    <string name="account_sign_out_confirm">Выйти из аккаунта Ondaero на этом устройстве? Задачи останутся в аккаунте и на других устройствах, а здесь перестанут синхронизироваться. Чтобы снова синхронизировать их, войдите по e-mail.</string>
+    <string name="account_add_device">Чтобы добавить устройство, войдите на нём по e-mail аккаунта и разрешите вход здесь.</string>
 </resources>

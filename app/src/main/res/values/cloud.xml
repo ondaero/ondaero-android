@@ -36,4 +36,9 @@
     <string name="account_signed_in_title">New sign-in to your Ondaero account</string>
     <string name="account_signed_in_text">%1$s signed in. Not you? Remove it in Settings → Devices.</string>
     <string name="account_signed_in_recovery">%1$s signed in with a new e-mail code, without approval. Not you? Remove it in Settings → Devices.</string>
+    <!-- Settings → Devices on an Ondaero account -->
+    <string name="account_signed_in_as">Ondaero account: %1$s</string>
+    <string name="account_sign_out">Sign out of this device</string>
+    <string name="account_sign_out_confirm">Sign out of your Ondaero account on this device? Your tasks stay in the account and on your other devices; the ones here stop syncing. Sign in again with your e-mail to sync them.</string>
+    <string name="account_add_device">To add a device, sign in on it with your account\'s e-mail and allow it here.</string>
 </resources>

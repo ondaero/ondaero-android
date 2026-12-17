@@ -44,6 +44,9 @@ fun ProfileCard(signOut: () -> Unit) {
     val waiting by Sync.localAsk.collectAsStateWithLifecycle()
     val kept = keptHere + waiting
     val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    // An Ondaero account: its e-mail is the sign-in; changing it takes a code to the new address (not here yet).
+    val cloud = remember { Hub.isCloud(context) }
+    val account = me?.email ?: Hub.accountEmail(context)
     val person = me
     var name by remember(person?.id, person?.name) { mutableStateOf(person?.name.orEmpty()) }
     var email by remember(person?.id, person?.email) { mutableStateOf(person?.email.orEmpty()) }
@@ -68,16 +71,22 @@ fun ProfileCard(signOut: () -> Unit) {
 
     GlassCard(rows = true) {
         CardBlock {
-            Text(stringResource(R.string.profile_signed_in, Hub.name(context), person?.name ?: Hub.deviceName(context)),
-                style = MaterialTheme.typography.bodyLarge)
+            if (cloud) {
+                Text(stringResource(R.string.account_signed_in_as, account.orEmpty()), style = MaterialTheme.typography.bodyLarge)
+            } else {
+                Text(stringResource(R.string.profile_signed_in, Hub.name(context), person?.name ?: Hub.deviceName(context)),
+                    style = MaterialTheme.typography.bodyLarge)
+            }
             when {
                 person == null -> Unit
                 !person.profile && capabilities?.profile != true -> Text(stringResource(R.string.profile_older_hub), color = palette.secondary,
                     style = MaterialTheme.typography.bodySmall)
                 else -> {
                     Field(stringResource(R.string.ob_your_name), name, { name = it; note = null })
-                    Field(stringResource(R.string.ob_email_optional), email, { email = it; note = null }, keyboard = KeyboardType.Email)
-                    val changed = name.trim() != person.name || email.trim().lowercase() != person.email.orEmpty()
+                    if (!cloud) {
+                        Field(stringResource(R.string.ob_email_optional), email, { email = it; note = null }, keyboard = KeyboardType.Email)
+                    }
+                    val changed = name.trim() != person.name || (!cloud && email.trim().lowercase() != person.email.orEmpty())
                     val valid = Onboarding.name(name) != null && Onboarding.optionalEmailOk(email)
                     if (status != Sync.Status.Online) {
                         Text(stringResource(R.string.profile_offline), color = palette.secondary, style = MaterialTheme.typography.bodySmall)
@@ -89,7 +98,7 @@ fun ProfileCard(signOut: () -> Unit) {
                             if (pending != null) return@GlassButton
                             if (!valid) { note = R.string.profile_invalid to true; return@GlassButton }
                             val newName = Onboarding.name(name)?.takeIf { it != person.name }
-                            val newEmail = (Onboarding.email(email) ?: "").takeIf { it != person.email.orEmpty() }
+                            val newEmail = (Onboarding.email(email) ?: "").takeIf { !cloud && it != person.email.orEmpty() }
                             pending = Sync.profile(newName, newEmail)
                             if (pending == null) note = R.string.profile_offline to true
                         }
@@ -102,7 +111,7 @@ fun ProfileCard(signOut: () -> Unit) {
             GlassRow(pluralStringResource(R.plurals.profile_local_kept, kept, kept), stringResource(R.string.profile_move_now),
                 leading = { IconTile(Icons.Rounded.CloudUpload, palette.accent) }, onClick = { Sync.moveLocal() })
         }
-        GlassRow(stringResource(R.string.profile_sign_out), leading = { IconTile(Icons.AutoMirrored.Rounded.Logout, palette.danger) },
+        GlassRow(stringResource(if (cloud) R.string.account_sign_out else R.string.profile_sign_out), leading = { IconTile(Icons.AutoMirrored.Rounded.Logout, palette.danger) },
             onClick = signOut)
     }
 }

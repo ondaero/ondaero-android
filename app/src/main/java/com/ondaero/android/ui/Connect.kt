@@ -138,6 +138,8 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
     val status by Sync.status.collectAsStateWithLifecycle()
     val ownSpaces = spaces.filter { it.role == "owner" }
     var inviting by remember { mutableStateOf(false) }
+    // An Ondaero account: no hub to own or address to change; a new device signs in with the account's e-mail.
+    val cloud = remember { Hub.isCloud(context) }
 
     Page(stringResource(R.string.devices_title), state, padding, back = back) {
         item(key = "profile-title") { SectionTitle(stringResource(R.string.profile_title)) }
@@ -150,7 +152,9 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 said?.let { Text(it, color = palette.danger, modifier = Modifier.rowInset()) }
             }
         }
-        if (owner) {
+        if (cloud) {
+            item(key = "account-add") { Text(stringResource(R.string.account_add_device), color = palette.secondary) }
+        } else if (owner) {
             item(key = "add") {
                 GlassButton(stringResource(R.string.devices_add), Icons.Rounded.Add, Modifier.fillMaxWidth(),
                     prominent = true) {
@@ -168,8 +172,8 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 }
             }
         }
-        item(key = "hub-title") { SectionTitle(Hub.name(context)) }
-        item(key = "hub") {
+        if (!cloud) item(key = "hub-title") { SectionTitle(Hub.name(context)) }
+        if (!cloud) item(key = "hub") {
             GlassCard {
                 Field(stringResource(R.string.devices_hub_addresses), hosts, { if (!checkingAddress) { hosts = it; addressFeedback = null } }, lines = 2,
                     keyboard = KeyboardType.Uri)
@@ -267,7 +271,10 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 }) { Text(stringResource(R.string.profile_sign_out_short), color = palette.danger) }
             },
             dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.cancel)) } },
-            text = { Text(stringResource(R.string.profile_sign_out_confirm, Hub.name(context))) },
+            text = {
+                Text(if (cloud) stringResource(R.string.account_sign_out_confirm)
+                    else stringResource(R.string.profile_sign_out_confirm, Hub.name(context)))
+            },
         )
     }
 }
