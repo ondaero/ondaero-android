@@ -427,6 +427,7 @@ object Sync {
                     val json = message.getJSONObject("task")
                     val mine = _tasks.value.firstOrNull { it.id == json.optString("id") }
                     val task = TaskFields.read(json, mine)
+                    Log.i(TAG, "task in ${task.id.take(8)} at ${task.updatedMs} v${json.optInt("version")}: ${brief(task)}")
                     settle(task.id, task.updatedMs)
                     // An older version (the echo of an earlier put, say) never undoes a change the hub has not had yet.
                     val waiting = synchronized(unsent) { unsent.containsKey(task.id) }
@@ -740,6 +741,7 @@ object Sync {
     }
 
     private fun putTask(task: Task) {
+        Log.i(TAG, "task out ${task.id.take(8)} at ${task.updatedMs}: ${brief(task)}")
         _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
         synchronized(unsent) { unsent[task.id] = null }
         send(putting(task))
@@ -760,6 +762,10 @@ object Sync {
         _tasks.value = _tasks.value.map { if (it.id == taskId) it.copy(attachments = how(it.attachments)) else it }
         keep()
     }
+
+    /** What the log says of a task: no title, only what the team fields hold. */
+    private fun brief(t: Task) =
+        "pinned=${t.pinned} tags=${t.tags.size} subtasks=${t.subtasks.size} files=${t.attachments.size} done=${t.done}"
 
     /** How many task changes the hub has not confirmed yet. */
     fun pending(): Int = synchronized(unsent) { unsent.size }
