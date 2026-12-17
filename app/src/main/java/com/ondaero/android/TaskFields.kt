@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ondaero.android
+
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * A task's fields as the hub (0.8.0, docs tasks-protocol) says them, read onto what the phone already had: a key
+ * the hub leaves out keeps the phone's value, so a hub that does not know a field yet (0.7.0) does not clear it.
+ *
+ * The due date (`due_date`, `due_time`), the day of My day (`plan_day`) and the reminder (`remind_at_ms`) are three
+ * fields. A date is a calendar date and does not move with a time zone; `due_ms` is only for older devices.
+ */
+object TaskFields {
+    private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+
+    fun read(json: JSONObject, old: Sync.Task?): Sync.Task {
+        fun text(key: String, was: String?): String? =
+            if (!json.has(key)) was else if (json.isNull(key)) null else json.optString(key).ifEmpty { null }
+        fun long(key: String, was: Long?): Long? =
+            if (!json.has(key)) was else if (json.isNull(key)) null else json.optLong(key).takeIf { it > 0 }
+        val dueMs = long("due_ms", old?.dueMs)
+        var dueDate = text("due_date", old?.dueDate)
+        var dueTime = text("due_time", old?.dueTime)
+        // A hub of protocol 2 says the due as a moment only: its date and time here.
+        if (!json.has("due_date") && json.has("due_ms") && dueMs != old?.dueMs) {
+            val (date, time) = split(dueMs)
+            dueDate = date
+            dueTime = time
+        }
+        return Sync.Task(
+            id = json.getString("id"),
+            title = if (json.has("title")) json.optString("title") else old?.title.orEmpty(),
+            done = if (json.has("done")) json.optBoolean("done") else old?.done ?: false,
+            createdMs = if (json.has("created_ms")) json.optLong("created_ms") else old?.createdMs ?: 0,
+            updatedMs = if (json.has("updated_ms")) json.optLong("updated_ms") else old?.updatedMs ?: 0,
+            dueMs = dueMs,
+            listId = text("list_id", old?.listId),
+            note = text("note", old?.note).orEmpty(),
+            dueDate = dueDate,
+            dueTime = dueTime,
+            planDay = text("plan_day", old?.planDay),
+            remindAtMs = long("remind_at_ms", old?.remindAtMs),
+        )
+    }
+
+    /** The task as the phone says it: every field, the new ones too (a hub of protocol 2 passes them over). */
+    fun write(task: Sync.Task): JSONObject = JSONObject()
+        .put("id", task.id).put("title", task.title).put("done", task.done)
+        .put("done_at_ms", if (task.done) task.updatedMs else JSONObject.NULL)
+        .put("created_ms", task.createdMs).put("updated_ms", task.updatedMs)
+        .put("due_ms", task.dueMs ?: JSONObject.NULL)
+        .put("list_id", task.listId ?: JSONObject.NULL)
+        .put("note", task.note)
+        .put("due_date", task.dueDate ?: JSONObject.NULL)
+        .put("due_time", task.dueTime ?: JSONObject.NULL)
+        .put("plan_day", task.planDay ?: JSONObject.NULL)
+        .put("remind_at_ms", task.remindAtMs ?: JSONObject.NULL)
+
+    /** A moment's date and time of day here, as the hub writes them. */
+    fun split(ms: Long?, zone: ZoneId = ZoneId.systemDefault()): Pair<String?, String?> {
+        if (ms == null) return null to null
+        val at = Instant.ofEpochMilli(ms).atZone(zone)
+        return at.toLocalDate().toString() to at.toLocalTime().format(TIME)
+    }
+
+    /**
+     * The moment of a due date for older devices: its time here, or none for a date alone (an older hub would ring
+     * a reminder at midnight).
+     */
+    fun moment(date: String?, time: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        val day = date?.let(::dateOf) ?: return null
+        val at = time?.let(::timeOf) ?: return null
+        return day.atTime(at).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    fun dateOf(text: String): LocalDate? = runCatching { LocalDate.parse(text) }.getOrNull()
+
+    fun timeOf(text: String): LocalTime? = runCatching { LocalTime.parse(text, TIME) }.getOrNull()
+
+    fun timeText(time: LocalTime): String = time.format(TIME)
+}

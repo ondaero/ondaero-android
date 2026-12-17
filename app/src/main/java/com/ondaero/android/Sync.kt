@@ -68,10 +68,23 @@ object Sync {
             else remainingMs
     }
 
+    /**
+     * A task (see [TaskFields]): its due date and time, its day in My day and its reminder are apart. `dueMs` is
+     * the due as a moment, by the server's clock, for older devices and hubs.
+     */
     data class Task(
         val id: String, val title: String, val done: Boolean, val createdMs: Long, val updatedMs: Long,
         val dueMs: Long? = null,
+        val listId: String? = null,
+        val note: String = "",
+        val dueDate: String? = null,
+        val dueTime: String? = null,
+        val planDay: String? = null,
+        val remindAtMs: Long? = null,
     )
+
+    /** A list of tasks at the hub; each person has one `default` list. */
+    data class TaskList(val id: String, val name: String, val position: Int, val default: Boolean, val updatedMs: Long)
 
     /** What every device shares as settings (the server's SETTINGS): quiet while focusing, the battery's news. */
     data class Shared(
@@ -89,6 +102,7 @@ object Sync {
     private val _media = MutableStateFlow<Map<String, Media>>(emptyMap())
     private val _timer = MutableStateFlow<Timer?>(null)
     private val _tasks = MutableStateFlow<List<Task>>(emptyList())
+    private val _lists = MutableStateFlow<List<TaskList>>(emptyList())
     private val _joins = MutableStateFlow<List<JoinRequest>>(emptyList())
     private val _shared = MutableStateFlow(Shared())
     private val _focusLog = MutableStateFlow<List<Focus>>(emptyList())
@@ -102,6 +116,8 @@ object Sync {
     val media: StateFlow<Map<String, Media>> = _media
     val timer: StateFlow<Timer?> = _timer
     val tasks: StateFlow<List<Task>> = _tasks
+    /** The hub's lists, in their order; none from a hub of protocol 2 or with no hub. */
+    val lists: StateFlow<List<TaskList>> = _lists
     /** Devices asking to join, waiting for this owner's yes or no. */
     val joins: StateFlow<List<JoinRequest>> = _joins
 
@@ -294,11 +310,12 @@ object Sync {
                     _timer.value = server
                 }
                 synchronized(unsent) {
-                    val (tasks, still) = TaskOutbox.merge(tasksOf(message.getJSONArray("tasks")), _tasks.value, unsent)
+                    val (tasks, still) = TaskOutbox.merge(tasksOf(message.getJSONArray("tasks"), _tasks.value), _tasks.value, unsent)
                     _tasks.value = tasks
                     unsent.clear()
                     unsent.putAll(still)
                 }
+                message.optJSONArray("lists")?.let { _lists.value = listsOf(it) }
                 message.optJSONObject("settings")?.let { _shared.value = sharedOf(it) }
                 message.optJSONArray("focus_log")?.let { log ->
                     _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
@@ -354,12 +371,22 @@ object Sync {
                 _timer.value = timerOf(message.getJSONObject("state"))
                 keep()
             }
+            "list" -> {
+                if (message.optString("op") == "put") {
+                    val list = taskListOf(message.getJSONObject("list"))
+                    _lists.value = (_lists.value.filter { it.id != list.id } + list).sortedBy { it.position }
+                } else {
+                    _lists.value = _lists.value.filter { it.id != message.optString("id") }
+                }
+                keep()
+            }
             "task" -> {
                 if (message.getString("op") == "delete") {
                     settle(message.getString("id"), message.optLong("updated_ms"))
                     _tasks.value = _tasks.value.filter { it.id != message.getString("id") }
                 } else {
-                    val task = taskOf(message.getJSONObject("task"))
+                    val json = message.getJSONObject("task")
+                    val task = TaskFields.read(json, _tasks.value.firstOrNull { it.id == json.optString("id") })
                     settle(task.id, task.updatedMs)
                     val kept = _tasks.value.filter { it.id != task.id }
                     _tasks.value = (kept + task).sortedBy { it.createdMs }
@@ -507,12 +534,52 @@ object Sync {
     /** A computer asked for its apps' sound (it answers with a "mixer" event). */
     fun askMixer(device: String) = command(device, "mixer", mapOf("action" to "list"))
 
-    fun setDue(task: Task, dueMs: Long?) = putTask(task.copy(dueMs = dueMs, updatedMs = stamp(task)))
+    /** The due as a moment (`dueMs` by the server's clock): its date and time here. */
+    fun setDue(task: Task, dueMs: Long?) = change(task) { withDue(it, dueMs) }
+
+    private fun withDue(task: Task, dueMs: Long?): Task {
+        val (date, time) = TaskFields.split(dueMs?.minus(offsetMs))
+        return task.copy(dueMs = dueMs, dueDate = date, dueTime = time)
+    }
 
     /** A new task; `dueMs` by the server's clock. */
     fun addTask(title: String, dueMs: Long? = null) {
+        addTask(title, listId = null).let { task -> if (dueMs != null) setDue(task, dueMs) }
+    }
+
+    /**
+     * A new task with only what it needs: its title, and the list, due date and day in My day if any. With no
+     * list, the hub puts it in the person's default list.
+     */
+    fun addTask(
+        title: String,
+        listId: String?,
+        dueDate: String? = null,
+        dueTime: String? = null,
+        planDay: String? = null,
+    ): Task {
         val now = System.currentTimeMillis() + offsetMs
-        putTask(Task(UUID.randomUUID().toString(), title.trim(), false, now, now, dueMs))
+        val task = Task(
+            UUID.randomUUID().toString(), title.trim(), false, now, now,
+            dueMs = TaskFields.moment(dueDate, dueTime)?.plus(offsetMs), listId = listId,
+            dueDate = dueDate, dueTime = dueTime, planDay = planDay,
+        )
+        putTask(task)
+        return task
+    }
+
+    /**
+     * Any change to a task, as one: the due moment for older devices follows its date and time. Only what `how`
+     * changes is changed; the reminder stays when the due date moves, and the other way round.
+     */
+    fun change(task: Task, how: (Task) -> Task) {
+        val now = _tasks.value.firstOrNull { it.id == task.id } ?: task
+        var next = how(now)
+        if (next.dueDate != now.dueDate || next.dueTime != now.dueTime) {
+            next = next.copy(dueMs = TaskFields.moment(next.dueDate, next.dueTime)?.plus(offsetMs))
+        }
+        if (next == now) return
+        putTask(next.copy(title = next.title.trim(), updatedMs = stamp(now)))
     }
 
     fun setDone(task: Task, done: Boolean) = putTask(task.copy(done = done, updatedMs = stamp(task)))
@@ -521,7 +588,7 @@ object Sync {
 
     /** Its title and due time at once (`dueMs` by the server's clock), as one change. */
     fun editTask(task: Task, title: String, dueMs: Long?) =
-        putTask(task.copy(title = title.trim(), dueMs = dueMs, updatedMs = stamp(task)))
+        change(task) { withDue(it, dueMs).copy(title = title) }
 
     /** Deleted everywhere; the time of the deletion, for [restoreTask]. */
     fun deleteTask(task: Task): Long {
@@ -548,13 +615,8 @@ object Sync {
     private fun deletion(id: String, stamp: Long) =
         JSONObject().put("t", "task").put("op", "delete").put("id", id).put("updated_ms", stamp)
 
-    private fun putting(task: Task): JSONObject {
-        val json = JSONObject().put("id", task.id).put("title", task.title).put("done", task.done)
-            .put("done_at_ms", if (task.done) task.updatedMs else JSONObject.NULL)
-            .put("created_ms", task.createdMs).put("updated_ms", task.updatedMs)
-            .put("due_ms", task.dueMs ?: JSONObject.NULL)
-        return JSONObject().put("t", "task").put("op", "put").put("task", json)
-    }
+    private fun putting(task: Task): JSONObject =
+        JSONObject().put("t", "task").put("op", "put").put("task", TaskFields.write(task))
 
     /** Every unconfirmed task change, again: the hub takes each once, by its stamp. */
     private fun sendUnsent() {
@@ -608,13 +670,21 @@ object Sync {
         )
     }
 
-    private fun tasksOf(array: JSONArray) = (0 until array.length()).map { taskOf(array.getJSONObject(it)) }
+    /** The hub's tasks, each read onto the phone's copy so fields the hub does not know yet stay. */
+    private fun tasksOf(array: JSONArray, mine: List<Task>): List<Task> {
+        val byId = mine.associateBy { it.id }
+        return (0 until array.length()).map { array.getJSONObject(it) }.map { TaskFields.read(it, byId[it.optString("id")]) }
+    }
 
-    private fun taskOf(json: JSONObject) = Task(
-        id = json.getString("id"), title = json.optString("title"), done = json.optBoolean("done"),
-        createdMs = json.optLong("created_ms"), updatedMs = json.optLong("updated_ms"),
-        dueMs = if (json.isNull("due_ms")) null else json.optLong("due_ms").takeIf { it > 0 },
+    private fun listsOf(array: JSONArray) = (0 until array.length()).map { taskListOf(array.getJSONObject(it)) }.sortedBy { it.position }
+
+    private fun taskListOf(json: JSONObject) = TaskList(
+        id = json.getString("id"), name = json.optString("name"), position = json.optInt("position"),
+        default = json.optBoolean("default"), updatedMs = json.optLong("updated_ms"),
     )
+
+    private fun listJson(list: TaskList) = JSONObject().put("id", list.id).put("name", list.name)
+        .put("position", list.position).put("default", list.default).put("updated_ms", list.updatedMs)
 
     private fun sharedOf(json: JSONObject) = Shared(
         focusQuiet = json.optBoolean("focus_quiet", true), batteryLow = json.optInt("battery_low", 20),
@@ -635,11 +705,8 @@ object Sync {
                     JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind)
                         .put("battery", it.battery ?: JSONObject.NULL).put("charging", it.charging)
                 }))
-                .put("tasks", JSONArray(_tasks.value.map {
-                    JSONObject().put("id", it.id).put("title", it.title).put("done", it.done)
-                        .put("created_ms", it.createdMs).put("updated_ms", it.updatedMs)
-                        .put("due_ms", it.dueMs ?: JSONObject.NULL)
-                }))
+                .put("tasks", JSONArray(_tasks.value.map(TaskFields::write)))
+                .put("lists", JSONArray(_lists.value.map(::listJson)))
                 .put("settings", JSONObject().put("focus_quiet", _shared.value.focusQuiet)
                     .put("battery_low", _shared.value.batteryLow).put("battery_full", _shared.value.batteryFull)
                     .put("look", _shared.value.look ?: JSONObject.NULL))
@@ -671,7 +738,8 @@ object Sync {
             val json = JSONObject(text)
             offsetMs = json.optLong("offset")
             _devices.value = devicesOf(json.getJSONArray("devices")).map { it.copy(online = false) }
-            _tasks.value = tasksOf(json.getJSONArray("tasks"))
+            _tasks.value = tasksOf(json.getJSONArray("tasks"), emptyList())
+            json.optJSONArray("lists")?.let { _lists.value = listsOf(it) }
             _shared.value = sharedOf(json.getJSONObject("settings"))
             val log = json.getJSONArray("focus_log")
             _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
