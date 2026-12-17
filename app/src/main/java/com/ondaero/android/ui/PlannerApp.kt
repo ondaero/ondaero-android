@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -213,6 +216,13 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                 }
             }
         }
+        // Under the clock and icons: what scrolls up fades out there instead of running into them.
+        val shade = LocalPalette.current.ground
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(shade, shade.copy(alpha = 0.85f)))))
+        Box(Modifier.fillMaxWidth().padding(top = safe.calculateTopPadding()).height(20.dp)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(shade.copy(alpha = 0.85f), androidx.compose.ui.graphics.Color.Transparent))))
+
         JoinPrompt()
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding()
