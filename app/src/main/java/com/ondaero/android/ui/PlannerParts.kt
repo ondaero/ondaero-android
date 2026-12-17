@@ -175,7 +175,8 @@ fun PlannerTaskRow(
             .padding(end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton({ complete(task) }) {
+        val viewOnly = com.ondaero.android.Sync.spaceOf(task)?.role == "viewer"
+        IconButton({ complete(task) }, enabled = !viewOnly) {
             Icon(
                 if (task.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),

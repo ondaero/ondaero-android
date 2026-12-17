@@ -291,7 +291,8 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
     }
     PlannerList(state, padding) {
         item(key = "top") { PlannerTopBar(name, back = back, search = act.search, settings = act.settings) }
-        if (list != null && list.id.isNotEmpty()) item(key = "rename") {
+        val canRename = list?.spaceId?.let { id -> Sync.spaces.value.firstOrNull { it.id == id }?.role } != "viewer"
+        if (list != null && list.id.isNotEmpty() && canRename) item(key = "rename") {
             TextButton({ renaming = true }) { Text(stringResource(R.string.pl_rename_list)) }
         }
         item(key = "tools") {

@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -125,7 +126,9 @@ fun TaskSheet(
     var draft by remember(task.id) { mutableStateOf(original) }
     var asking by rememberSaveable { mutableStateOf(false) }
     var titleMissing by remember { mutableStateOf(false) }
-    val dirty = draft != original
+    // A space this person only views: the task is shown, nothing in it changes (the hub would drop it anyway).
+    val viewOnly = Sync.spaceOf(task)?.role == "viewer"
+    val dirty = !viewOnly && draft != original
     val sheet = rememberModalBottomSheetState(
         skipPartiallyExpanded = false,
         confirmValueChange = { value ->
@@ -170,11 +173,15 @@ fun TaskSheet(
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ if (dirty) asking = true else close() }) { Text(stringResource(R.string.pl_cancel)) }
                 Spacer(Modifier.weight(1f))
-                IconButton({ draft = draft.copy(pinned = !draft.pinned) }) {
+                if (viewOnly) {
+                    Text(stringResource(R.string.pl_view_only), color = palette.secondary, style = MaterialTheme.typography.labelLarge)
+                } else {
+                    IconButton({ draft = draft.copy(pinned = !draft.pinned) }) {
                     Icon(Icons.Rounded.PushPin, stringResource(if (draft.pinned) R.string.pl_unpin else R.string.pl_pin),
                         tint = if (draft.pinned) palette.accent else palette.secondary)
                 }
-                Button(::save) { Text(stringResource(R.string.pl_save)) }
+                    Button(::save) { Text(stringResource(R.string.pl_save)) }
+                }
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 // Where it is, then the task in large type: the card reads as the task, not as a form.
@@ -197,7 +204,7 @@ fun TaskSheet(
                     style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(10.dp))
                 // The two things done most with an open task, as two large buttons under the thumb's reach.
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!viewOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton(stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),
                         Icons.Rounded.CheckCircle, Modifier.weight(1f)) {
                         completed(task)
@@ -207,6 +214,8 @@ fun TaskSheet(
                         prominent = draft.myDay) { draft = draft.copy(myDay = !draft.myDay) }
                 }
                 Spacer(Modifier.height(10.dp))
+                Box {
+                Column {
                 ListRow(draft.listId, lists) { draft = draft.copy(listId = it) }
                 DueRow(draft, words, today) { date, time -> draft = draft.copy(dueDate = date, dueTime = time) }
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
@@ -222,11 +231,15 @@ fun TaskSheet(
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+                }
+                // Viewing only: the fields above show, taps on them go nowhere.
+                if (viewOnly) Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {})
+                }
                 Spacer(Modifier.height(8.dp))
                 FilesBlock(task)
                 CommentsBlock(task)
                 Spacer(Modifier.height(12.dp))
-                TextButton({
+                if (!viewOnly) TextButton({
                     deleted(task)
                     close()
                 }) { Text(stringResource(R.string.pl_delete), color = palette.danger) }
