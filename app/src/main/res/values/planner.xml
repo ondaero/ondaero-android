@@ -126,4 +126,15 @@
     <string name="pl_theme_light">Light</string>
     <string name="pl_theme_dark">Dark</string>
     <string name="pl_phone_calendars">Phone calendars</string>
+    <string name="pl_repeat">Repeat</string>
+    <string name="pl_repeat_none">Once</string>
+    <string name="pl_repeat_daily">Every day</string>
+    <string name="pl_repeat_weekly">Every week</string>
+    <string name="pl_repeat_monthly">Every month</string>
+    <string name="pl_repeat_yearly">Every year</string>
+    <string name="pl_new_list">New list</string>
+    <string name="pl_rename_list">Rename list</string>
+    <string name="pl_list_name">List name</string>
+    <string name="pl_create">Create</string>
+    <string name="pl_list_pending">Waits for the hub</string>
 </resources>

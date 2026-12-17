@@ -17,6 +17,27 @@ import java.time.format.DateTimeFormatter
  */
 object TaskFields {
     private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+    val REPEATS = listOf("daily", "weekly", "monthly", "yearly")
+
+    /**
+     * A repeating reminder's next time after `at`, on the wall clock here, as the hub moves it: 10:00 stays 10:00
+     * across a clock change, and the 31st falls to a shorter month's last day. The next one still to come after `now`.
+     */
+    fun nextReminder(at: Long, repeat: String?, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
+        if (repeat !in REPEATS) return null
+        val first = Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime()
+        var n = 1L
+        while (true) {
+            val next = when (repeat) {
+                "daily" -> first.plusDays(n)
+                "weekly" -> first.plusWeeks(n)
+                "monthly" -> first.plusMonths(n)
+                else -> first.plusYears(n)
+            }.atZone(zone).toInstant().toEpochMilli()
+            if (next > now) return next
+            n++
+        }
+    }
 
     fun read(json: JSONObject, old: Sync.Task?): Sync.Task {
         fun text(key: String, was: String?): String? =
@@ -45,6 +66,7 @@ object TaskFields {
             dueTime = dueTime,
             planDay = text("plan_day", old?.planDay),
             remindAtMs = long("remind_at_ms", old?.remindAtMs),
+            remindRepeat = text("remind_repeat", old?.remindRepeat)?.takeIf { it in REPEATS },
         )
     }
 
@@ -60,6 +82,7 @@ object TaskFields {
         .put("due_time", task.dueTime ?: JSONObject.NULL)
         .put("plan_day", task.planDay ?: JSONObject.NULL)
         .put("remind_at_ms", task.remindAtMs ?: JSONObject.NULL)
+        .put("remind_repeat", task.remindRepeat ?: JSONObject.NULL)
 
     /** A moment's date and time of day here, as the hub writes them. */
     fun split(ms: Long?, zone: ZoneId = ZoneId.systemDefault()): Pair<String?, String?> {

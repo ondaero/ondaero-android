@@ -81,6 +81,8 @@ object Sync {
         val dueTime: String? = null,
         val planDay: String? = null,
         val remindAtMs: Long? = null,
+        /** null, or "daily", "weekly", "monthly", "yearly": the reminder comes again (hub 0.9.0). */
+        val remindRepeat: String? = null,
     )
 
     /** A list of tasks at the hub; each person has one `default` list. */
@@ -315,7 +317,8 @@ object Sync {
                     unsent.clear()
                     unsent.putAll(still)
                 }
-                message.optJSONArray("lists")?.let { _lists.value = listsOf(it) }
+                message.optJSONArray("lists")?.let { _lists.value = mergeLists(listsOf(it)) }
+                sendUnsentLists()
                 message.optJSONObject("settings")?.let { _shared.value = sharedOf(it) }
                 message.optJSONArray("focus_log")?.let { log ->
                     _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
@@ -377,6 +380,10 @@ object Sync {
             "list" -> {
                 if (message.optString("op") == "put") {
                     val list = taskListOf(message.getJSONObject("list"))
+                    synchronized(unsentLists) {
+                        val mine = _lists.value.firstOrNull { it.id == list.id }
+                        if (mine == null || list.updatedMs >= mine.updatedMs) unsentLists.remove(list.id)
+                    }
                     _lists.value = (_lists.value.filter { it.id != list.id } + list).sortedBy { it.position }
                 } else {
                     _lists.value = _lists.value.filter { it.id != message.optString("id") }
@@ -608,6 +615,42 @@ object Sync {
 
     private fun stamp(task: Task) = maxOf(System.currentTimeMillis() + offsetMs, task.updatedMs + 1)
 
+    /** Lists made or renamed here that the hub has not put back yet: kept over a restart, sent again. */
+    private val unsentLists = LinkedHashSet<String>()
+
+    /**
+     * A new list (`list` null) or a list renamed, here at once and at the hub when it hears (0.9.0): the phone makes
+     * the id; the newer change wins. With no hub, the list lives on this phone until one is paired.
+     */
+    fun putList(name: String, list: TaskList? = null): TaskList {
+        val now = System.currentTimeMillis() + offsetMs
+        val next = list?.copy(name = name.trim(), updatedMs = maxOf(now, list.updatedMs + 1))
+            ?: TaskList(UUID.randomUUID().toString(), name.trim(), (_lists.value.maxOfOrNull { it.position } ?: -1) + 1,
+                false, now)
+        _lists.value = (_lists.value.filter { it.id != next.id } + next).sortedBy { it.position }
+        synchronized(unsentLists) { unsentLists += next.id }
+        send(listPut(next))
+        keep()
+        return next
+    }
+
+    private fun listPut(list: TaskList) = JSONObject().put("t", "list").put("op", "put").put("list",
+        JSONObject().put("id", list.id).put("name", list.name).put("position", list.position)
+            .put("updated_ms", list.updatedMs))
+
+    /** The hub's lists, with this phone's changes it has not taken yet kept on top. */
+    private fun mergeLists(server: List<TaskList>): List<TaskList> = synchronized(unsentLists) {
+        val mine = _lists.value.filter { it.id in unsentLists }
+        val kept = mine.filter { local -> server.none { it.id == local.id && it.updatedMs >= local.updatedMs } }
+        unsentLists.retainAll(kept.map { it.id }.toSet())
+        (server.filter { s -> kept.none { it.id == s.id } } + kept).sortedBy { it.position }
+    }
+
+    private fun sendUnsentLists() {
+        val pending = synchronized(unsentLists) { _lists.value.filter { it.id in unsentLists } }
+        pending.forEach { send(listPut(it)) }
+    }
+
     private fun putTask(task: Task) {
         _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
         synchronized(unsent) { unsent[task.id] = null }
@@ -723,6 +766,7 @@ object Sync {
                 .put("unsent", JSONArray(synchronized(unsent) {
                     unsent.map { (id, deletedMs) -> JSONObject().put("id", id).put("deleted_ms", deletedMs ?: JSONObject.NULL) }
                 }))
+                .put("unsent_lists", JSONArray(synchronized(unsentLists) { unsentLists.toList() }))
                 .put("moved", timerMovedAway)
                 .put("offset", offsetMs)
             if (timer != null) {
@@ -752,6 +796,9 @@ object Sync {
             _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
             json.optJSONObject("timer")?.let { _timer.value = timerOf(it) }
             timerMovedAway = json.optBoolean("moved")
+            json.optJSONArray("unsent_lists")?.let { ids ->
+                synchronized(unsentLists) { for (i in 0 until ids.length()) unsentLists += ids.getString(i) }
+            }
             json.optJSONArray("unsent")?.let { list ->
                 synchronized(unsent) {
                     for (i in 0 until list.length()) {

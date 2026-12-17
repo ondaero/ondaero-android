@@ -228,16 +228,23 @@ fun ListsScreen(
     val lists by Sync.lists.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     if (opened != null) {
-        ListPage(lists.firstOrNull { it.id == opened }, padding, act) { open(null) }
+        val all = withDefault(lists, stringResource(R.string.pl_default_list))
+        ListPage(all.firstOrNull { it.id == opened }, all, padding, act) { open(null) }
         return
     }
-    val shown = lists.ifEmpty { listOf(Sync.TaskList("", stringResource(R.string.pl_default_list), 0, true, 0)) }
+    // With no hub (or none yet), tasks with no list are in a list of this phone's own, shown first.
+    val shown = withDefault(lists, stringResource(R.string.pl_default_list))
+    var naming by rememberSaveable { mutableStateOf(false) }
+    if (naming) NameDialog(stringResource(R.string.pl_new_list), "", stringResource(R.string.pl_create), { naming = false }) { name ->
+        naming = false
+        open(Sync.putList(name).id)
+    }
     PlannerList(state, padding) {
         item(key = "top") { PlannerTopBar(stringResource(R.string.pl_lists_title), search = act.search, settings = act.settings) }
         item(key = "lists") {
             GlassCard(padding = 6.dp) {
                 shown.forEach { list ->
-                    val count = TaskViews.inList(tasks, list.takeIf { lists.isNotEmpty() }, lists).count { !it.done }
+                    val count = TaskViews.inList(tasks, list, shown).count { !it.done }
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
                         .clickable { open(list.id) }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconTile(Icons.AutoMirrored.Rounded.List, palette.accent, 32.dp)
@@ -250,12 +257,15 @@ fun ListsScreen(
                 }
             }
         }
+        item(key = "new") {
+            GlassButton(stringResource(R.string.pl_new_list), Icons.Rounded.Add, Modifier.fillMaxWidth()) { naming = true }
+        }
     }
 }
 
 /** One list: search, sort, filter (reset in one tap) and completed shown or hidden, right over its tasks. */
 @Composable
-private fun ListPage(list: Sync.TaskList?, padding: PaddingValues, act: PlannerActions, back: () -> Unit) {
+private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: PaddingValues, act: PlannerActions, back: () -> Unit) {
     val context = LocalContext.current
     val tasks by Sync.tasks.collectAsStateWithLifecycle()
     val lists by Sync.lists.collectAsStateWithLifecycle()
@@ -271,11 +281,19 @@ private fun ListPage(list: Sync.TaskList?, padding: PaddingValues, act: PlannerA
     var sorting by remember { mutableStateOf(false) }
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.activity.compose.BackHandler(onBack = back)
-    val inside = TaskViews.inList(tasks, list, lists)
+    val inside = TaskViews.inList(tasks, list, all)
     val shown = TaskViews.arrange(inside, LocalDate.now(), sort, filter, showDone, query)
     val name = list?.name ?: stringResource(R.string.pl_default_list)
+    var renaming by rememberSaveable(key) { mutableStateOf(false) }
+    if (renaming && list != null && list.id.isNotEmpty()) NameDialog(stringResource(R.string.pl_rename_list), list.name, stringResource(R.string.pl_save), { renaming = false }) { new ->
+        renaming = false
+        Sync.putList(new, list)
+    }
     PlannerList(state, padding) {
         item(key = "top") { PlannerTopBar(name, back = back, search = act.search, settings = act.settings) }
+        if (list != null && list.id.isNotEmpty()) item(key = "rename") {
+            TextButton({ renaming = true }) { Text(stringResource(R.string.pl_rename_list)) }
+        }
         item(key = "tools") {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -521,3 +539,25 @@ private fun EventLine(time: String?, title: String, color: Color) {
         Text(title, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** A list's name asked for: a new list, or a new name. Nothing happens with an empty name. */
+@Composable
+private fun NameDialog(title: String, start: String, confirm: String, cancel: () -> Unit, done: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(start) }
+    val focus = remember { FocusRequester() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = cancel,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                label = { Text(stringResource(R.string.pl_list_name)) })
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        },
+        confirmButton = { TextButton({ if (text.isNotBlank()) done(text) }, enabled = text.isNotBlank()) { Text(confirm) } },
+        dismissButton = { TextButton(cancel) { Text(stringResource(R.string.pl_cancel)) } },
+    )
+}
+
+/** The lists, with a default one of this phone's own when the hub has given none: where tasks with no list are. */
+fun withDefault(lists: List<Sync.TaskList>, name: String): List<Sync.TaskList> =
+    if (lists.any { it.default }) lists else listOf(Sync.TaskList("", name, -1, true, 0)) + lists

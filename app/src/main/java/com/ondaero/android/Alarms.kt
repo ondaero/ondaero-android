@@ -142,6 +142,10 @@ class ReminderReceiver : BroadcastReceiver() {
         val task = Sync.tasks.value.firstOrNull { it.id == id }
         if (task == null || task.done) return
         Alarms.show(context, id, context.getString(R.string.note_reminder), task.title)
+        // A repeating reminder moves on by itself, as the hub moves it: the same next time from the same reminder.
+        val at = task.remindAtMs ?: return
+        val next = TaskFields.nextReminder(at - Sync.offsetMs, task.remindRepeat, System.currentTimeMillis()) ?: return
+        Sync.change(task) { it.copy(remindAtMs = next + Sync.offsetMs) }
     }
 
     companion object {

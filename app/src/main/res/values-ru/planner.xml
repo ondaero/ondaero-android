@@ -126,4 +126,15 @@
     <string name="pl_theme_light">Светлая</string>
     <string name="pl_theme_dark">Тёмная</string>
     <string name="pl_phone_calendars">Календари телефона</string>
+    <string name="pl_repeat">Повтор</string>
+    <string name="pl_repeat_none">Один раз</string>
+    <string name="pl_repeat_daily">Каждый день</string>
+    <string name="pl_repeat_weekly">Каждую неделю</string>
+    <string name="pl_repeat_monthly">Каждый месяц</string>
+    <string name="pl_repeat_yearly">Каждый год</string>
+    <string name="pl_new_list">Новый список</string>
+    <string name="pl_rename_list">Переименовать список</string>
+    <string name="pl_list_name">Название списка</string>
+    <string name="pl_create">Создать</string>
+    <string name="pl_list_pending">Ждёт хаба</string>
 </resources>

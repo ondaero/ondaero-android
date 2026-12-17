@@ -53,4 +53,31 @@ class TaskFieldsTest {
         val t = Sync.Task("a", "Report", false, 1, 2, null, "work", "note", "2026-12-18", "10:00", "2026-12-17", 9)
         assertEquals(t, TaskFields.read(TaskFields.write(t), null))
     }
+
+    private val ny = ZoneId.of("America/New_York")
+
+    private fun at(text: String) = java.time.LocalDateTime.parse(text).atZone(ny).toInstant().toEpochMilli()
+
+    @Test fun aDailyReminderKeepsItsHourAcrossTheClockChange() {
+        assertEquals(at("2026-03-08T10:00"), TaskFields.nextReminder(at("2026-03-07T10:00"), "daily", at("2026-03-07T10:00"), ny))
+    }
+
+    @Test fun aMonthlyReminderOnThe31stFallsToTheLastDay() {
+        assertEquals(at("2026-02-28T09:00"), TaskFields.nextReminder(at("2026-01-31T09:00"), "monthly", at("2026-01-31T09:00"), ny))
+    }
+
+    @Test fun aLongMissedReminderComesNextInTheFuture() {
+        assertEquals(at("2026-12-17T08:00"), TaskFields.nextReminder(at("2026-12-01T08:00"), "daily", at("2026-12-16T09:00"), ny))
+    }
+
+    @Test fun noRepeatNoNext() {
+        assertNull(TaskFields.nextReminder(at("2026-12-01T08:00"), "hourly", 0, ny))
+    }
+
+    @Test fun theRepeatIsReadAndWritten() {
+        val task = TaskFields.read(JSONObject("""{"id":"a","title":"t","remind_repeat":"weekly"}"""), null)
+        assertEquals("weekly", task.remindRepeat)
+        assertEquals("weekly", TaskFields.write(task).getString("remind_repeat"))
+        assertNull(TaskFields.read(JSONObject("""{"id":"a","remind_repeat":"often"}"""), null).remindRepeat)
+    }
 }

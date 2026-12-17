@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,12 +86,13 @@ private data class Draft(
     val dueDate: String?,
     val dueTime: String?,
     val remindAtMs: Long?,
+    val remindRepeat: String?,
     val myDay: Boolean,
     val note: String,
 )
 
 private fun draftOf(task: Sync.Task, today: LocalDate) = Draft(
-    task.title, task.listId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs),
+    task.title, task.listId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs), task.remindRepeat,
     task.planDay == today.toString(), task.note,
 )
 
@@ -140,6 +142,7 @@ fun TaskSheet(
             it.copy(
                 title = d.title, listId = d.listId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
                 remindAtMs = d.remindAtMs?.plus(Sync.offsetMs),
+                remindRepeat = d.remindRepeat.takeIf { d.remindAtMs != null },
                 planDay = when {
                     d.myDay == original.myDay -> it.planDay
                     d.myDay -> today.toString()
@@ -174,7 +177,8 @@ fun TaskSheet(
                 Spacer(Modifier.height(8.dp))
                 ListRow(draft.listId, lists) { draft = draft.copy(listId = it) }
                 DueRow(draft, words, today) { date, time -> draft = draft.copy(dueDate = date, dueTime = time) }
-                RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it) }
+                RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
+                if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
                 SheetLine(Icons.Rounded.WbSunny, stringResource(R.string.pl_in_my_day)) {
                     Switch(draft.myDay, { draft = draft.copy(myDay = it) })
                 }
@@ -302,4 +306,16 @@ private fun RemindRow(at: Long?, words: Words, prefs: TaskPrefs.Prefs, chosen: (
             style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 38.dp, top = 4.dp))
     }
     Spacer(Modifier.size(4.dp))
+}
+
+/** The reminder again every day, week, month or year; the hub (0.9.0) and this phone move it on when it rings. */
+@Composable
+private fun RepeatRow(repeat: String?, chosen: (String?) -> Unit) {
+    FlowRow(Modifier.padding(start = 38.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(null to R.string.pl_repeat_none, "daily" to R.string.pl_repeat_daily, "weekly" to R.string.pl_repeat_weekly,
+            "monthly" to R.string.pl_repeat_monthly, "yearly" to R.string.pl_repeat_yearly).forEach { (value, label) ->
+            FilterChip(repeat == value, { chosen(value) }, { Text(stringResource(label)) },
+                leadingIcon = if (value != null && repeat == value) ({ Icon(Icons.Rounded.Repeat, null, Modifier.size(16.dp)) }) else null)
+        }
+    }
 }
