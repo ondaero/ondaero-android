@@ -8,6 +8,13 @@ android {
     namespace = "com.ondaero.android"
     compileSdk = 35
 
+    // The app switches its own language (Settings → Language): every language must be in the install.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     defaultConfig {
         applicationId = "com.ondaero.android"
         minSdk = 29

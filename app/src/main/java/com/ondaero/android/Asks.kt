@@ -39,9 +39,9 @@ object Asks {
             "answer" -> answer(context, ringing)
             "silence" -> silence(context)
             "reply" -> NoteListener.reply(args.optString("key"), args.optString("text"))
-            "open" -> took(context, "Ссылка от «${from(args)}»", args.optString("url"), open = args.optString("url"))
-            "clip" -> clip(context, args.optString("text"), from(args))
-            "file" -> download(context, args.optString("id"), args.optString("name"), from(args), args.optLong("size"))
+            "open" -> took(context, context.getString(R.string.asks_link_from, from(context, args)), args.optString("url"), open = args.optString("url"))
+            "clip" -> clip(context, args.optString("text"), from(context, args))
+            "file" -> download(context, args.optString("id"), args.optString("name"), from(context, args), args.optLong("size"))
             else -> return false
         }
         return true
@@ -87,12 +87,13 @@ object Asks {
     }
 
     /** Text from a computer: on the clipboard at once (Android lets an app write it, not read it, from behind). */
-    private fun from(args: JSONObject) = args.optString("_from").ifEmpty { "компьютера" }
+    private fun from(context: Context, args: JSONObject) =
+        args.optString("_from").ifEmpty { context.getString(R.string.from_computer) }
 
     private fun clip(context: Context, text: String, from: String) {
         if (text.isEmpty()) return
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Ondaero", text))
-        took(context, "Текст от «$from» — в буфере обмена", text.take(200), open = text.takeIf { link(it) })
+        took(context, context.getString(R.string.asks_text_from, from), text.take(200), open = text.takeIf { link(it) })
     }
 
     /** A note of what came; a link opens from it (an app behind can't open one by itself). */

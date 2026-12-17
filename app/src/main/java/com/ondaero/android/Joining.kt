@@ -14,6 +14,7 @@ import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.SSLException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
@@ -33,7 +34,31 @@ object Joining {
     /** A hub that answered on this network. */
     data class Found(val name: String, val host: String, val port: Int, val fingerprint: String, val setup: Boolean)
 
-    enum class Problem { NotReached, WrongCode, TooManyTries, Denied, Expired, NotSameHub }
+    enum class Problem { NotReached, WrongCode, TooManyTries, Denied, Expired, NotSameHub, OtherHub }
+
+    /** Whether a code may be used now, with tasks from a hub this phone left (or was removed from) still on it. */
+    sealed interface Rejoin {
+        /** Nothing kept from before: join as the code says. */
+        data object Fresh : Rejoin
+        /** The same hub again: joined with its certificate pinned, so the kept tasks and changes go only there. */
+        data class SameHub(val fingerprint: String) : Rejoin
+        /** Another hub (or one not known): only after the kept tasks were cleared. */
+        data object ClearFirst : Rejoin
+        /** Paired already. */
+        data object Paired : Rejoin
+    }
+
+    /**
+     * [previous] is the certificate of the hub left behind, null with none; [unknownPrevious] marks tasks kept from
+     * a hub whose certificate this phone no longer knows (left before it was remembered).
+     */
+    fun rejoin(configured: Boolean, previous: String?, unknownPrevious: Boolean, ticket: String?): Rejoin {
+        if (configured) return Rejoin.Paired
+        val before = previous?.let(HubEndpoint::pin)
+        if (before == null) return if (unknownPrevious) Rejoin.ClearFirst else Rejoin.Fresh
+        val offered = ticket?.let(HubEndpoint::pin) ?: return Rejoin.SameHub(before)
+        return if (offered == before) Rejoin.SameHub(before) else Rejoin.ClearFirst
+    }
 
     sealed interface Step {
         data object Connecting : Step
@@ -116,12 +141,20 @@ object Joining {
 
     /** Joins the hub of [ticket]; [step] is told each step. Blocking, up to the five minutes the owner has. */
     fun join(context: Context, ticket: Ticket, step: (Step) -> Unit) {
+        val rejoin = rejoin(Hub.configured(context), Hub.previousFingerprint(context), Hub.unknownPrevious(context),
+            ticket.fingerprint)
+        if (rejoin == Rejoin.Paired) return
+        if (rejoin == Rejoin.ClearFirst) { step(Step.Failed(Problem.OtherHub)); return }
+        // Back to the hub left behind: only its own certificate, whatever the code or a found address says.
+        val expected = (rejoin as? Rejoin.SameHub)?.fingerprint ?: ticket.fingerprint
         step(Step.Connecting)
         var problem = Problem.NotReached
         for (host in ticket.hosts) {
             val address = "https://${Hub.bracketed(host)}:${ticket.port}"
-            val pin = Trust.Pin(ticket.fingerprint)
-            val client = Trust.client(pin)
+            val pin = Trust.Pin(expected)
+            val client = Trust.client(pin, OkHttpClient.Builder()
+                .followRedirects(false).followSslRedirects(false)
+                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS))
             val body = JSONObject()
                 .put("name", Hub.deviceName(context))
                 .put("kind", "phone")
@@ -144,7 +177,7 @@ object Joining {
                     }
                 }
             } catch (_: SSLException) {
-                problem = Problem.NotSameHub
+                problem = if (rejoin is Rejoin.SameHub) Problem.OtherHub else Problem.NotSameHub
                 null
             } catch (_: Exception) {
                 null
@@ -169,7 +202,7 @@ object Joining {
                     "approved" -> {
                         val server = status.optJSONObject("server") ?: JSONObject()
                         val hosts = listOf(host) + (ticket.hosts - host)
-                        Hub.keep(context, hosts, server.optInt("port", ticket.port), seen,
+                        Hub.keep(context, hosts, ticket.port, seen,
                             server.optString("name", ticket.name), status.getString("token"),
                             status.optJSONObject("device")?.optString("role") ?: "member")
                         step(Step.Done)

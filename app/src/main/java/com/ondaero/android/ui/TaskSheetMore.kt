@@ -28,6 +28,10 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Tag
@@ -137,8 +141,10 @@ fun TagsRow(tags: List<String>, text: String, onText: (String) -> Unit, change: 
         Spacer(Modifier.width(14.dp))
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             tags.forEach { tag ->
+                val removeTag = stringResource(R.string.pl_remove_tag, tag)
                 InputChip(true, { change(tags - tag) }, { Text("#$tag") },
-                    trailingIcon = { Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove), Modifier.size(16.dp)) })
+                    trailingIcon = { Icon(Icons.Rounded.Close, removeTag, Modifier.size(18.dp)) },
+                    modifier = Modifier.semantics { contentDescription = removeTag })
             }
             androidx.compose.foundation.text.BasicTextField(
                 text, { onText(it.replace("\n", "")) },
@@ -180,7 +186,7 @@ fun SubtasksBlock(items: List<Sync.Subtask>, text: String, onText: (String) -> U
                     color = if (item.done) palette.secondary else palette.text,
                     textDecoration = if (item.done) TextDecoration.LineThrough else null)
                 IconButton({ change(items.filter { it.id != item.id }) }) {
-                    Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove), tint = palette.secondary)
+                    Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove_subtask, item.title), tint = palette.secondary)
                 }
             }
         }
@@ -231,11 +237,24 @@ fun FilesBlock(task: Sync.Task) {
                 TaskFiles.Result.NotAllowed -> R.string.pl_file_not_allowed
                 TaskFiles.Result.NoHub -> R.string.pl_file_no_hub
                 TaskFiles.Result.Failed -> R.string.pl_file_failed
+                TaskFiles.Result.Uncertain -> R.string.pl_file_unconfirmed
             }
         }
     }
     if (!Hub.configured(context)) {
         if (task.attachments.isEmpty()) return
+    }
+    // A file goes from the hub at once, for every device: asked first, as it can't be undone.
+    var removing by remember { mutableStateOf<Sync.Attachment?>(null) }
+    removing?.let { file ->
+        ConfirmDialog(stringResource(R.string.pl_remove_file_title, file.name), stringResource(R.string.pl_remove_file_body),
+            stringResource(R.string.pl_remove), dismiss = { removing = null }) {
+            removing = null
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { TaskFiles.remove(context, task.id, file) }
+                if (!ok) problem = R.string.pl_file_failed
+            }
+        }
     }
     Column {
         SectionTitle(stringResource(R.string.pl_files))
@@ -251,12 +270,9 @@ fun FilesBlock(task: Sync.Task) {
                     Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(TaskFiles.sizeText(file.size), style = MaterialTheme.typography.labelMedium, color = palette.secondary)
                 }
-                if (canChange) IconButton({
-                    scope.launch {
-                        val ok = withContext(Dispatchers.IO) { TaskFiles.remove(context, task.id, file) }
-                        if (!ok) problem = R.string.pl_file_failed
-                    }
-                }) { Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove), tint = palette.secondary) }
+                if (canChange) IconButton({ removing = file }) {
+                    Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.pl_remove_file, file.name), tint = palette.secondary)
+                }
             }
         }
         if (canChange && Hub.configured(context)) {
@@ -283,6 +299,15 @@ fun CommentsBlock(task: Sync.Task) {
     val words = rememberWords()
     LaunchedEffect(task.id, status) { if (status == Sync.Status.Online) Sync.askComments(task.id) }
     var text by remember { mutableStateOf("") }
+    // Removed at the hub at once, for everyone: asked first, as it can't be undone.
+    var removing by remember { mutableStateOf<Sync.Comment?>(null) }
+    removing?.let { comment ->
+        ConfirmDialog(stringResource(R.string.pl_delete_comment_title), stringResource(R.string.pl_delete_comment_body),
+            stringResource(R.string.pl_delete), dismiss = { removing = null }) {
+            removing = null
+            Sync.deleteComment(comment)
+        }
+    }
     val comments = all[task.id].orEmpty()
     Column {
         SectionTitle(stringResource(R.string.pl_comments))
@@ -296,8 +321,8 @@ fun CommentsBlock(task: Sync.Task) {
                     Text(comment.text, style = MaterialTheme.typography.bodyLarge)
                 }
                 if (comment.by == me?.id) {
-                    IconButton({ Sync.deleteComment(comment) }) {
-                        Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove), tint = palette.secondary)
+                    IconButton({ removing = comment }) {
+                        Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.pl_delete_comment), tint = palette.secondary)
                     }
                 }
             }
@@ -330,3 +355,15 @@ fun withTag(tags: List<String>, typed: String): List<String> {
 fun withSubtask(items: List<Sync.Subtask>, typed: String): List<Sync.Subtask> =
     if (typed.isBlank() || items.size >= 100) items
     else items + Sync.Subtask(UUID.randomUUID().toString(), typed.trim(), false, (items.maxOfOrNull { it.position } ?: -1) + 1)
+
+/** Asked before what can't be undone (a file or comment gone at the hub, a list with its tasks). */
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, dismiss: () -> Unit, done: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(done) { Text(confirm, color = LocalPalette.current.danger) } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.pl_cancel)) } },
+    )
+}

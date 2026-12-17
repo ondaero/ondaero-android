@@ -137,7 +137,7 @@ object Widgets {
 
     /** My day first (as the person ordered nothing else), then the late and today's, each once. */
     internal fun todayTasks(today: java.time.LocalDate): List<Sync.Task> {
-        val tasks = Sync.tasks.value
+        val tasks = Sync.tasks.value.map { Sync.plannerTask(it) }
         val mine = TaskViews.myDay(tasks, today, false)
         val due = tasks.filter { task ->
             !task.done && task !in mine && task.dueDate?.let(TaskFields::dateOf)?.let { !it.isAfter(today) } == true

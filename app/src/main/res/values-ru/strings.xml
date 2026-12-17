@@ -26,10 +26,8 @@
     <string name="connect_searching">Ищу…</string>
     <string name="connect_none_found">Ничего не найдено. Проверьте, что телефон в той же сети Wi-Fi, что и компьютер.</string>
     <string name="connect_manual">Ввести адрес вручную</string>
-    <string name="connect_address_label">Адрес сервера</string>
     <string name="connect_code_label">Код с компьютера</string>
     <string name="connect_join">Подключить</string>
-    <string name="connect_later">Не сейчас</string>
     <string name="connect_checking">Подключаю…</string>
     <string name="connect_confirm_title">Подтвердите на компьютере</string>
     <string name="connect_confirm_text">Убедитесь, что компьютер показывает то же число, и нажмите там «Разрешить».</string>
@@ -40,6 +38,7 @@
     <string name="connect_problem_denied">Подключение отклонили на другом устройстве.</string>
     <string name="connect_problem_expired">Никто не подтвердил вовремя. Попробуйте ещё раз.</string>
     <string name="connect_problem_not_same">Это не тот сервер, что в коде. Отсканируйте код ещё раз.</string>
+    <string name="connect_problem_other_hub">Этот код от другого Hub. Сначала удали задачи предыдущего Hub или отсканируй код того же Hub.</string>
     <string name="devices_title">Устройства</string>
     <string name="devices_this">Этот телефон</string>
     <string name="devices_online">На связи</string>
@@ -55,7 +54,8 @@
     <string name="devices_failed">Не получилось. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="devices_member_note">Добавлять и удалять устройства может только устройство владельца.</string>
     <string name="devices_hub_addresses">Адреса сервера</string>
-    <string name="devices_hub_addresses_hint">По одному в строке. Нужны только для VPN или вне дома.</string>
+    <string name="devices_addresses_invalid">Укажи действительный адрес или имя хоста на каждой строке. Прежние адреса сохранены.</string>
+    <string name="devices_addresses_saved">Адреса сохранены. Переподключаемся к хабу…</string>
     <string name="devices_save">Сохранить</string>
     <string name="devices_disconnect">Отключить этот телефон</string>
     <string name="devices_disconnect_short">Отключить</string>
@@ -90,6 +90,11 @@
     <string name="shade_no_server">Не подключено — откройте Ondaero, чтобы подключить</string>
     <string name="shade_refused">Ondaero Hub не пустил этот телефон</string>
     <string name="shade_removed">Телефон удалён — подключите его снова в Ondaero</string>
+    <string name="shade_music_pause">Пауза ♪</string>
+    <string name="shade_music_play">Играть ♪</string>
+    <string name="shade_music_next">Следующий</string>
+    <string name="shade_task">Задача</string>
+    <string name="shade_task_new">Новая задача</string>
     <string name="shade_off">Выключено</string>
     <!-- The shared timer -->
     <string name="phase_idle">Таймер</string>

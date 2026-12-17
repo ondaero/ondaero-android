@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assistant_chat_local_refused">The device could not send this request. Check the connection and try again.</string>
+    <string name="assistant_chat_send_uncertain">The hub may have received this message. Refresh history or edit the message before sending again.</string>
+    <string name="assistant_chat_refresh_history">Refresh history</string>
+</resources>

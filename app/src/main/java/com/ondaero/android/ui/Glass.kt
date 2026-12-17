@@ -4,11 +4,23 @@ package com.ondaero.android.ui
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import com.ondaero.android.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -120,16 +132,39 @@ fun Modifier.springPress(onClick: (() -> Unit)?, feel: Feel = Feel.Tap, role: Ro
         }
 }
 
+/**
+ * One look for every screen, the planner's and the settings' alike: the space between a screen's items, a card's
+ * inner padding (of free content, or of rows that carry their own), and a row's height, inset and shape.
+ */
+object Ui {
+    val gap = 12.dp
+    val cardPadding = 16.dp
+    val rowsPadding = 6.dp
+    val rowHeight = 56.dp
+    /** A row's own inset: in a card of rows, its words line up with a free card's (6 + 10 = 16). */
+    val rowInset = 10.dp
+    val rowShape = RoundedCornerShape(14.dp)
+}
+
+/**
+ * A card on glass. `rows` for a card of [GlassRow]s (and the task rows), whose rows carry their own inset; free
+ * content in such a card takes [Modifier.rowInset] to line up with them.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    padding: Dp = 18.dp,
+    rows: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = glassShape()
-    Column(modifier.fillMaxWidth().springPress(onClick).glass(shape).padding(padding), content = content)
+    Column(modifier.fillMaxWidth().springPress(onClick).glass(shape)
+        .padding(if (rows) Ui.rowsPadding else Ui.cardPadding), content = content)
 }
+
+/** Free content in a card of rows, lined up with the rows' words. */
+fun Modifier.rowInset(): Modifier = padding(horizontal = Ui.rowInset, vertical = 4.dp)
+
 
 /** A pill button: filled with the accent when it matters most, glass otherwise; it reshapes as it changes. */
 @Composable
@@ -171,27 +206,37 @@ fun GlassButton(
     }
 }
 
+/** A section's header over its card, lined up with the card's words. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        modifier = modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp),
+        modifier = modifier.padding(start = Ui.cardPadding, top = 14.dp, bottom = 2.dp),
     )
 }
 
-/** A row of a list on glass: its sign, its words, and what is at its end. */
+/**
+ * The one row of every list, in the planner and in the settings: its sign, its words, and what is at its end.
+ * A tap and a long press (its menu), each only when given.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassRow(
     title: String,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val palette = LocalPalette.current
+    val touch = if (onClick != null || onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+    } else Modifier
     Row(
-        Modifier.fillMaxWidth().springPress(onClick).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = Ui.rowHeight).clip(Ui.rowShape).then(touch)
+            .padding(horizontal = Ui.rowInset, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -206,6 +251,45 @@ fun GlassRow(
             }
         }
         trailing()
+    }
+}
+
+/**
+ * The top of every screen: back when there is somewhere to go back to, the title at one size everywhere, a line
+ * under it, and the screen's actions at the end (search and settings in the planner, the link's state elsewhere).
+ */
+@Composable
+fun AppTopBar(
+    title: String,
+    subtitle: String? = null,
+    back: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = Ui.rowHeight).padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) {
+            IconButton(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pl_back)) }
+        } else {
+            Spacer(Modifier.width(4.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+        actions()
+    }
+}
+
+/** An empty state, everywhere the same: what is (not) here, and what to do. */
+@Composable
+fun EmptyNote(title: String, hint: String?, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    Column(modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (!hint.isNullOrBlank()) {
+            Spacer(Modifier.size(4.dp))
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = palette.secondary, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -238,23 +322,30 @@ fun GlassTabBar(
                 .clip(RoundedCornerShape(27.dp))
                 .background(palette.text.copy(alpha = if (palette.dark) 0.12f else 0.07f)),
         )
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { index, (icon, label) ->
                 val on = index == selected
+                val source = remember { MutableInteractionSource() }
+                val focused by source.collectIsFocusedAsState()
                 val tint by androidx.compose.animation.animateColorAsState(
                     if (on) palette.accent else palette.secondary, Motion.spring(look), label = "tint",
                 )
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(
-                        remember { MutableInteractionSource() }, indication = null, role = Role.Tab,
-                    ) {
-                        if (!on) haptics(Feel.Tick)
-                        onSelect(index)
-                    },
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .then(if (focused) Modifier.border(2.dp, palette.accent, CircleShape) else Modifier)
+                        .selectable(
+                            selected = on,
+                            role = Role.Tab,
+                            interactionSource = source,
+                            indication = null,
+                        ) {
+                            if (!on) haptics(Feel.Tick)
+                            onSelect(index)
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                     Text(label, color = tint, style = MaterialTheme.typography.labelSmall.copy(color = tint))
                 }
             }
@@ -274,4 +365,10 @@ fun StatusPill(text: String, color: Color) {
         Spacer(Modifier.width(7.dp))
         Text(text, style = MaterialTheme.typography.labelMedium.copy(color = palette.text))
     }
+}
+
+/** Free content in a card of rows (words, a segmented choice, buttons), lined up with the rows around it. */
+@Composable
+fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().rowInset(), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="assistant_chat_title">Асистент</string>
+    <string name="assistant_chat_privacy">Хаб надсилає налаштованому провайдеру лише введені повідомлення. Завдання й керування пристроями не передаються.</string>
+    <string name="assistant_chat_privacy_named">Хаб надсилає до %1$s лише введені повідомлення. Завдання й керування пристроями не передаються.</string>
+    <string name="assistant_chat_offline">Для асистента потрібне підключення до хаба.</string>
+    <string name="assistant_chat_not_configured">На хабі не налаштовано провайдера асистента.</string>
+    <string name="assistant_chat_busy">Асистент уже відповідає на інший запит.</string>
+    <string name="assistant_chat_error">Хаб не зміг виконати запит.</string>
+    <string name="assistant_chat_timeout">Відповідь не надійшла. Спочатку онови історію, а тоді вирішуй, чи надсилати знову.</string>
+    <string name="assistant_chat_wait">Чекаємо на відповідь хаба…</string>
+    <string name="assistant_chat_you">Ти</string>
+    <string name="assistant_chat_message">Повідомлення</string>
+    <string name="assistant_chat_send">Надіслати</string>
+</resources>

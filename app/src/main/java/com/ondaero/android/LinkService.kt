@@ -43,6 +43,8 @@ import org.json.JSONObject
  * play or skip). Notifications are told by [NoteListener], which Android runs by itself once it is allowed.
  */
 class LinkService : Service() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Language.wrap(newBase))
+
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastBattery: Pair<Int, Boolean>? = null

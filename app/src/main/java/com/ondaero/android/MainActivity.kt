@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ondaero.android
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -25,6 +26,8 @@ class MainActivity : ComponentActivity() {
     /** A task to open, from its reminder's notification. */
     private val openTask = MutableStateFlow<String?>(null)
 
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Language.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         LookStore.load(this)
         TaskPrefs.load(this)
@@ -42,6 +45,10 @@ class MainActivity : ComponentActivity() {
         Sync.warm(this)
         if (Hub.configured(this) && Hub.on(this)) LinkService.start(this)
         if (moved) Move.offerRemoval(this)
+        // The notification channels carry names in the app's language: renamed as it changes (Settings → Language).
+        Shade.channels(this)
+        Alarms.channels(this)
+        LinkService.instance?.refresh()
         setContent { IsleTheme { PlannerApp(asked, openTask) } }
     }
 

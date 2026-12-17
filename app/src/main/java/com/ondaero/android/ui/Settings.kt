@@ -61,9 +61,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,7 +92,7 @@ import com.ondaero.android.Sync
 import com.ondaero.android.Tiles
 
 @Composable
-fun SettingsScreen(state: LazyListState, padding: PaddingValues) {
+fun SettingsScreen(state: LazyListState, padding: PaddingValues, back: () -> Unit) {
     val look = LocalLook.current
     var page by rememberSaveable { mutableStateOf("main") }
     BackHandler(page != "main") { page = "main" }
@@ -114,14 +112,14 @@ fun SettingsScreen(state: LazyListState, padding: PaddingValues) {
         when (shown) {
             "look" -> LookScreen(lookState, padding) { page = "main" }
             "devices" -> DevicesPage(devicesState, padding) { page = "main" }
-            "connect" -> ConnectScreen(devicesState, padding, done = { page = "main" })
-            else -> MainSettings(state, padding, { page = "look" }, { page = if (Hub.configured(context)) "devices" else "connect" })
+            "connect" -> ConnectScreen(devicesState, padding, done = { page = "main" }, back = { page = "main" })
+            else -> MainSettings(state, padding, back, { page = "look" }, { page = if (Hub.configured(context)) "devices" else "connect" })
         }
     }
 }
 
 @Composable
-private fun MainSettings(state: LazyListState, padding: PaddingValues, openLook: () -> Unit, openDevices: () -> Unit) {
+private fun MainSettings(state: LazyListState, padding: PaddingValues, back: () -> Unit, openLook: () -> Unit, openDevices: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val prefs = Hub.prefs(context)
@@ -133,66 +131,67 @@ private fun MainSettings(state: LazyListState, padding: PaddingValues, openLook:
         onPauseOrDispose { }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumed++ }
-    Page("Настройки", state, padding) {
+    Page(stringResource(R.string.pl_more_settings), state, padding, back = back) {
         item(key = "devices") {
             val connected = Hub.configured(context)
-            GlassCard(onClick = openDevices) {
+            GlassCard(rows = true) {
                 GlassRow(stringResource(R.string.settings_devices),
                     if (connected) stringResource(R.string.settings_devices_about,
                         devices.count { !it.legacy }, Hub.name(context))
                     else stringResource(R.string.settings_connect_about),
-                    leading = { IconTile(Icons.Rounded.Devices, palette.accent) }) {
+                    leading = { IconTile(Icons.Rounded.Devices, palette.accent) }, onClick = openDevices) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
                 }
             }
         }
         item(key = "look") {
-            GlassCard(onClick = openLook) {
-                GlassRow("Внешний вид", "Тема, цвет, стекло, размер, анимации",
-                    leading = { IconTile(Icons.Rounded.Palette, palette.accent) }) {
+            GlassCard(rows = true) {
+                GlassRow(stringResource(R.string.look_title), stringResource(R.string.look_about),
+                    leading = { IconTile(Icons.Rounded.Palette, palette.accent) }, onClick = openLook) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
                 }
             }
         }
-        item(key = "all-title") { SectionTitle("На всех устройствах") }
+        item(key = "all-title") { SectionTitle(stringResource(R.string.set_all_devices)) }
         item(key = "all") { SharedSettings(resumed) }
-        item(key = "update-title") { SectionTitle("Обновление") }
+        item(key = "update-title") { SectionTitle(stringResource(R.string.set_update)) }
         item(key = "update") { UpdateCard() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            item(key = "tiles-title") { SectionTitle("Плитки в быстрых настройках") }
+            item(key = "tiles-title") { SectionTitle(stringResource(R.string.set_tiles)) }
             item(key = "tiles") {
-                GlassCard(padding = 14.dp) {
-                    Text("Система спросит, добавить ли плитку в шторку.", color = palette.secondary,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlassButton("Таймер", Icons.Rounded.Timer) { Tiles.offer(context, timer = true) }
-                        GlassButton("Музыка", Icons.Rounded.MusicNote) { Tiles.offer(context, timer = false) }
+                GlassCard(rows = true) {
+                    CardBlock {
+                        Text(stringResource(R.string.set_tiles_about), color = palette.secondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassButton(stringResource(R.string.tile_timer), Icons.Rounded.Timer) { Tiles.offer(context, timer = true) }
+                            GlassButton(stringResource(R.string.tile_music), Icons.Rounded.MusicNote) { Tiles.offer(context, timer = false) }
+                        }
                     }
                 }
             }
         }
-        item(key = "tell-title") { SectionTitle("Что передавать") }
+        item(key = "tell-title") { SectionTitle(stringResource(R.string.set_tell)) }
         item(key = "tell") {
-            GlassCard(padding = 14.dp) {
-                FeatureRow(Hub.Feature.Notes, "Уведомления", Icons.Rounded.Notifications, palette.danger)
-                FeatureRow(Hub.Feature.Calls, "Звонки", Icons.Rounded.Call, palette.good)
-                FeatureRow(Hub.Feature.Battery, "Заряд", Icons.Rounded.BatteryChargingFull, Color(0xFFFFD60A))
-                FeatureRow(Hub.Feature.Media, "Музыка", Icons.Rounded.MusicNote, palette.accent)
+            GlassCard(rows = true) {
+                FeatureRow(Hub.Feature.Notes, stringResource(R.string.feature_notes), Icons.Rounded.Notifications, palette.accent)
+                FeatureRow(Hub.Feature.Calls, stringResource(R.string.feature_calls), Icons.Rounded.Call, palette.accent)
+                FeatureRow(Hub.Feature.Battery, stringResource(R.string.feature_battery), Icons.Rounded.BatteryChargingFull, palette.accent)
+                FeatureRow(Hub.Feature.Media, stringResource(R.string.feature_media), Icons.Rounded.MusicNote, palette.accent)
             }
         }
-        item(key = "allow-title") { SectionTitle("Разрешения") }
+        item(key = "allow-title") { SectionTitle(stringResource(R.string.set_permissions)) }
         item(key = "allow") {
             @Suppress("UNUSED_EXPRESSION") resumed
-            GlassCard(padding = 14.dp) {
-                Permission("Доступ к уведомлениям", notesAllowed(context)) {
+            GlassCard(rows = true) {
+                Permission(stringResource(R.string.perm_notes), notesAllowed(context)) {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
                 val phone = phonePermissions()
-                Permission("Звонки, контакты, уведомления", phone.all {
+                Permission(stringResource(R.string.perm_phone), phone.all {
                     context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
                 }) { ask.launch(phone) }
                 val power = context.getSystemService(PowerManager::class.java)
-                Permission("Работа в фоне без ограничений", power.isIgnoringBatteryOptimizations(context.packageName)) {
+                Permission(stringResource(R.string.perm_background), power.isIgnoringBatteryOptimizations(context.packageName)) {
                     context.startActivity(
                         Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
                     )
@@ -200,13 +199,13 @@ private fun MainSettings(state: LazyListState, padding: PaddingValues, openLook:
             }
         }
         item(key = "off") {
-            GlassCard(onClick = {
-                haptics(Feel.Reject)
-                prefs.edit().putBoolean("on", false).apply()
-                LinkService.stop(context)
-            }) {
-                GlassRow("Выключить Ondaero", "Связь с сервером и шторка остановятся",
-                    leading = { IconTile(Icons.Rounded.PowerSettingsNew, palette.danger) })
+            GlassCard(rows = true) {
+                GlassRow(stringResource(R.string.set_off), stringResource(R.string.set_off_about),
+                    leading = { IconTile(Icons.Rounded.PowerSettingsNew, palette.danger) }, onClick = {
+                        haptics(Feel.Reject)
+                        prefs.edit().putBoolean("on", false).apply()
+                        LinkService.stop(context)
+                    })
             }
         }
     }
@@ -263,9 +262,6 @@ fun Toggle(label: String, on: Boolean, icon: ImageVector? = null, color: Color? 
                 haptics(Feel.Tick)
                 change(it)
             },
-            colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White,
-                uncheckedBorderColor = Color.Transparent,
-                uncheckedTrackColor = palette.text.copy(alpha = 0.12f), uncheckedThumbColor = Color.White),
         )
     }
 }
@@ -277,28 +273,28 @@ private fun SharedSettings(resumed: Int) {
     val palette = LocalPalette.current
     val shared by Sync.shared.collectAsStateWithLifecycle()
     val quiet = remember(resumed) { com.ondaero.android.Asks.canQuiet(context) }
-    GlassCard(padding = 14.dp) {
-        Toggle("Тишина во время фокуса", shared.focusQuiet, Icons.Rounded.DoNotDisturbOn, palette.accent,
-            "«Не беспокоить» на телефоне, на компьютерах — без всплывающих уведомлений") {
+    GlassCard(rows = true) {
+        Toggle(stringResource(R.string.shared_quiet), shared.focusQuiet, Icons.Rounded.DoNotDisturbOn, palette.accent,
+            stringResource(R.string.shared_quiet_about)) {
             Sync.setShared("focus_quiet", it)
         }
         if (shared.focusQuiet && !quiet) {
-            Permission("Разрешить телефону включать «Не беспокоить»", false) {
+            Permission(stringResource(R.string.shared_quiet_allow), false) {
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             }
         }
-        Level("Сказать, когда батарея ниже", shared.batteryLow.toFloat() / 50f,
-            if (shared.batteryLow == 0) "никогда" else "${shared.batteryLow}%") { value ->
+        Level(stringResource(R.string.shared_battery_low), shared.batteryLow.toFloat() / 50f,
+            if (shared.batteryLow == 0) stringResource(R.string.shared_never) else "${shared.batteryLow}%") { value ->
             val step = (value * 10).toInt() * 5
             if (step != shared.batteryLow) Sync.setShared("battery_low", step)
         }
-        Level("Сказать, когда заряд дошёл до", if (shared.batteryFull == 0) 0f else (shared.batteryFull - 50) / 50f,
-            if (shared.batteryFull == 0) "никогда" else "${shared.batteryFull}%") { value ->
+        Level(stringResource(R.string.shared_battery_full), if (shared.batteryFull == 0) 0f else (shared.batteryFull - 50) / 50f,
+            if (shared.batteryFull == 0) stringResource(R.string.shared_never) else "${shared.batteryFull}%") { value ->
             val step = if (value < 0.05f) 0 else 50 + (value * 10).toInt() * 5
             if (step != shared.batteryFull) Sync.setShared("battery_full", step)
         }
-        Text("Предупреждение приходит на остальные устройства.", style = MaterialTheme.typography.bodyMedium,
-            color = palette.secondary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        Text(stringResource(R.string.shared_battery_note), style = MaterialTheme.typography.bodyMedium,
+            color = palette.secondary, modifier = Modifier.rowInset())
     }
 }
 
@@ -307,7 +303,7 @@ private fun Permission(label: String, done: Boolean, allow: () -> Unit) {
     val palette = LocalPalette.current
     GlassRow(label, leading = { IconTile(Icons.Rounded.Security, if (done) palette.good else palette.secondary) },
         onClick = if (done) null else allow) {
-        Text(if (done) "Есть" else "Разрешить",
+        Text(stringResource(if (done) R.string.perm_granted else R.string.perm_allow),
             style = MaterialTheme.typography.labelLarge.copy(color = if (done) palette.good else palette.accent))
     }
 }
@@ -338,24 +334,18 @@ private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () ->
         LinkService.instance?.refresh()
         Tiles.refresh(context)
     }
-    Page("Внешний вид", state, padding) {
-        item(key = "back") {
-            Row(Modifier.clip(CircleShape).clickable(onClick = back).padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = palette.accent)
-                Spacer(Modifier.width(6.dp))
-                Text("Настройки", style = MaterialTheme.typography.labelLarge.copy(color = palette.accent))
-            }
-        }
-        item(key = "theme-title") { SectionTitle("Тема") }
+    Page(stringResource(R.string.look_title), state, padding, back = back) {
+        item(key = "theme-title") { SectionTitle(stringResource(R.string.look_theme)) }
         item(key = "theme") {
-            GlassCard(padding = 8.dp) {
-                Segmented(ThemeMode.entries.map { it.label }, ThemeMode.entries.indexOf(look.theme)) { index ->
-                    set { it.copy(theme = ThemeMode.entries[index]) }
+            GlassCard(rows = true) {
+                CardBlock {
+                    Segmented(ThemeMode.entries.map { stringResource(it.label) }, ThemeMode.entries.indexOf(look.theme)) { index ->
+                        set { it.copy(theme = ThemeMode.entries[index]) }
+                    }
                 }
             }
         }
-        item(key = "accent-title") { SectionTitle("Цвет") }
+        item(key = "accent-title") { SectionTitle(stringResource(R.string.look_colour)) }
         item(key = "accent") {
             GlassCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -380,62 +370,62 @@ private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () ->
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (look.accent == Accent.Wallpaper) "Цвет берётся из обоев (Android 12+)" else look.accent.label,
+                    stringResource(if (look.accent == Accent.Wallpaper) R.string.look_wallpaper_note else look.accent.label),
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
         }
-        item(key = "glass-title") { SectionTitle("Стекло") }
+        item(key = "glass-title") { SectionTitle(stringResource(R.string.look_glass)) }
         item(key = "glass") {
-            GlassCard {
-                Level("Прозрачность", look.transparency, "${(look.transparency * 100).toInt()}%") { v ->
+            GlassCard(rows = true) {
+                Level(stringResource(R.string.look_transparency), look.transparency, "${(look.transparency * 100).toInt()}%") { v ->
                     set { it.copy(transparency = v) }
                 }
-                Level("Размытие", look.blur, "${look.blurDp.toInt()} dp", enabled = !look.simple) { v ->
+                Level(stringResource(R.string.look_blur), look.blur, "${look.blurDp.toInt()} dp", enabled = !look.simple) { v ->
                     set { it.copy(blur = v) }
                 }
-                Level("Скругление", (look.radius - 8f) / 32f, "${look.radius.toInt()} dp") { v ->
+                Level(stringResource(R.string.look_radius), (look.radius - 8f) / 32f, "${look.radius.toInt()} dp") { v ->
                     set { it.copy(radius = 8f + v * 32f) }
                 }
-                Toggle("Упрощённые эффекты", look.simple, subtitle = "Без размытия: бережёт заряд на слабых телефонах") {
+                Toggle(stringResource(R.string.look_simple), look.simple, subtitle = stringResource(R.string.look_simple_about)) {
                     v -> set { it.copy(simple = v) }
                 }
             }
         }
-        item(key = "size-title") { SectionTitle("Размер и движение") }
+        item(key = "size-title") { SectionTitle(stringResource(R.string.look_size)) }
         item(key = "size") {
-            GlassCard {
-                Level("Размер элементов", (look.scale - 0.85f) / 0.35f, "${(look.scale * 100).toInt()}%") { v ->
+            GlassCard(rows = true) {
+                Level(stringResource(R.string.look_scale), (look.scale - 0.85f) / 0.35f, "${(look.scale * 100).toInt()}%") { v ->
                     set { it.copy(scale = 0.85f + v * 0.35f) }
                 }
-                Level("Скорость анимаций", (look.speed - 0.5f) / 1.5f, "×%.1f".format(look.speed)) { v ->
+                Level(stringResource(R.string.look_speed), (look.speed - 0.5f) / 1.5f, "×%.1f".format(look.speed)) { v ->
                     set { it.copy(speed = 0.5f + v * 1.5f) }
                 }
-                Toggle("Тактильная отдача", look.haptics) { v -> set { it.copy(haptics = v) } }
+                Toggle(stringResource(R.string.look_haptics), look.haptics) { v -> set { it.copy(haptics = v) } }
             }
         }
-        item(key = "shade-title") { SectionTitle("Шторка и уведомления") }
+        item(key = "shade-title") { SectionTitle(stringResource(R.string.look_shade)) }
         item(key = "shade") {
-            GlassCard {
-                Toggle("Таймер в уведомлении", look.notifyTimer) { v -> set { it.copy(notifyTimer = v) } }
-                Toggle("Музыка в уведомлении", look.notifyMusic) { v -> set { it.copy(notifyMusic = v) } }
-                Toggle("Сигнал о конце фазы таймера", look.phaseAlerts) { v -> set { it.copy(phaseAlerts = v) } }
+            GlassCard(rows = true) {
+                Toggle(stringResource(R.string.look_notify_timer), look.notifyTimer) { v -> set { it.copy(notifyTimer = v) } }
+                Toggle(stringResource(R.string.look_notify_music), look.notifyMusic) { v -> set { it.copy(notifyMusic = v) } }
+                Toggle(stringResource(R.string.look_phase_alerts), look.phaseAlerts) { v -> set { it.copy(phaseAlerts = v) } }
             }
         }
-        item(key = "actions-title") { SectionTitle("Быстрые действия в шторке") }
+        item(key = "actions-title") { SectionTitle(stringResource(R.string.look_actions)) }
         item(key = "actions") {
-            GlassCard {
+            GlassCard(rows = true) {
                 QuickAction.entries.forEach { action ->
-                    Toggle(action.label, action in look.actions) { v ->
+                    Toggle(stringResource(action.label), action in look.actions) { v ->
                         set { it.copy(actions = if (v) it.actions + action else it.actions - action) }
                     }
                 }
-                Text("В уведомлении помещаются три кнопки: первые три включённых.",
-                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                Text(stringResource(R.string.look_actions_note),
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.rowInset())
             }
         }
         item(key = "reset") {
-            GlassButton("Как было", danger = true, feel = Feel.Reject) {
+            GlassButton(stringResource(R.string.look_reset), danger = true, feel = Feel.Reject) {
                 LookStore.reset(context)
                 LinkService.instance?.refresh()
             }
@@ -448,7 +438,7 @@ private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () ->
 private fun Level(label: String, value: Float, shown: String, enabled: Boolean = true, change: (Float) -> Unit) {
     val palette = LocalPalette.current
     val haptics = rememberHaptics()
-    Column(Modifier.padding(vertical = 4.dp)) {
+    Column(Modifier.rowInset()) {
         Row {
             Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(shown, style = MaterialTheme.typography.labelMedium)
@@ -458,8 +448,6 @@ private fun Level(label: String, value: Float, shown: String, enabled: Boolean =
             onValueChange = change,
             onValueChangeFinished = { haptics(Feel.Tick) },
             enabled = enabled,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = palette.accent,
-                inactiveTrackColor = palette.text.copy(alpha = 0.12f)),
         )
     }
 }

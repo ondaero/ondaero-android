@@ -9,6 +9,23 @@ import org.json.JSONObject
  * keeps; this decides, so that several devices can be played through it in tests.
  */
 object TeamWire {
+    fun writableList(list: Sync.TaskList, spaces: List<Sync.Space>, standalone: Boolean): Boolean =
+        if (list.spaceId == null) standalone
+        else spaces.any { it.id == list.spaceId && (it.role == "owner" || it.role == "editor") }
+
+    fun captureDestination(id: String?, lists: List<Sync.TaskList>, spaces: List<Sync.Space>, standalone: Boolean): String? {
+        val exact = if (id.isNullOrEmpty()) lists.firstOrNull { it.default } else lists.firstOrNull { it.id == id }
+        if (exact != null && writableList(exact, spaces, standalone)) return exact.id
+        if (exact != null && !id.isNullOrEmpty()) return null
+        // Empty string is the offline built-in list: with no hub and no list chosen, also when the default list is one
+        // kept from a hub left behind. Null means an invalid/missing destination, never a fallback.
+        return "".takeIf { standalone && id.isNullOrEmpty() }
+    }
+
+    /** A linked task may use only a server-confirmed personal plan, never the shared legacy field. */
+    fun plannerTask(task: Sync.Task, plans: Map<String, String>, standalone: Boolean): Sync.Task =
+        if (standalone) task else task.copy(planDay = plans[task.id], pinned = false)
+
     /** A new comment from this device; the hub adds who wrote it. */
     fun commentPut(id: String, taskId: String, text: String, now: Long): JSONObject =
         JSONObject().put("t", "comment").put("op", "put").put("comment", JSONObject()

@@ -1,0 +1,14 @@
+<resources>
+    <string name="assistant_chat_title">Assistant</string>
+    <string name="assistant_chat_privacy">Only the messages you type are sent through your Hub to its configured provider. Tasks and device controls are not shared.</string>
+    <string name="assistant_chat_privacy_named">Only the messages you type are sent through your Hub to %1$s. Tasks and device controls are not shared.</string>
+    <string name="assistant_chat_offline">Connect to your Hub to use the assistant.</string>
+    <string name="assistant_chat_not_configured">The Hub has no assistant provider configured.</string>
+    <string name="assistant_chat_busy">An assistant response is already in progress.</string>
+    <string name="assistant_chat_error">The Hub could not complete the request.</string>
+    <string name="assistant_chat_timeout">No response yet. Refresh history before you resend.</string>
+    <string name="assistant_chat_wait">Waiting for the Hub…</string>
+    <string name="assistant_chat_you">You</string>
+    <string name="assistant_chat_message">Message</string>
+    <string name="assistant_chat_send">Send</string>
+</resources>

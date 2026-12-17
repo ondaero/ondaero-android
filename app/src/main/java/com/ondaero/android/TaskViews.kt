@@ -12,6 +12,11 @@ import java.time.ZoneId
  * one list and may also be in My day; every screen shows the same task, never a copy.
  */
 object TaskViews {
+
+    /** Schedule skips unused dates, except the current anchor and today, which provide navigation feedback. */
+    internal fun showScheduleDay(date: LocalDate, anchor: LocalDate, today: LocalDate, hasItems: Boolean): Boolean =
+        hasItems || date == anchor || date == today
+
     /** The list a task is in: its own, or the default when it has none (or one this phone does not know). */
     fun listOf(task: Sync.Task, lists: List<Sync.TaskList>): Sync.TaskList? =
         lists.firstOrNull { it.id == task.listId } ?: lists.firstOrNull { it.default }

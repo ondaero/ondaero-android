@@ -50,6 +50,20 @@ object Hub {
 
     fun role(context: Context): String = prefs(context).getString("role", "owner") ?: "owner"
 
+    /**
+     * The certificate of the hub this phone left (or was removed from) while its tasks stay here: the same hub may be
+     * joined again freely; another only once they are cleared, so they and their unsent changes never go there.
+     */
+    fun previousFingerprint(context: Context): String? =
+        prefs(context).getString("previous_fingerprint", null)?.takeIf { it.isNotBlank() }
+
+    /** Tasks kept from a hub whose certificate is not known (left with an earlier version). */
+    fun unknownPrevious(context: Context): Boolean =
+        previousFingerprint(context) == null && prefs(context).getBoolean("was_paired", false)
+
+    internal fun hasPreviousIdentity(context: Context) =
+        !configured(context) && (previousFingerprint(context) != null || unknownPrevious(context))
+
     fun configured(context: Context) = hosts(context).isNotEmpty() &&
         (deviceToken(context).isNotEmpty() || setupToken(context).length >= 16)
 
@@ -87,6 +101,8 @@ object Hub {
             .putString("hub_hosts", hosts.joinToString("\n"))
             .putInt("hub_port", port)
             .putString("fingerprint", fingerprint)
+            .remove("was_paired")
+            .remove("previous_fingerprint")
             .putString("hub_name", name)
             .putString("device_token", token)
             .putString("role", role)
@@ -108,15 +124,46 @@ object Hub {
 
     /** This phone forgets the hub (it was removed there, or the person disconnected it). */
     fun forget(context: Context) {
+        val left = fingerprint(context).ifBlank { null } ?: previousFingerprint(context)
+        val unknown = left == null && (configured(context) || unknownPrevious(context))
         prefs(context).edit()
+            .apply { if (left != null) putString("previous_fingerprint", left) else remove("previous_fingerprint") }
+            .putBoolean("was_paired", unknown)
             .remove("hub_hosts").remove("hubs").remove("hub_port").remove("fingerprint").remove("hub_name")
             .remove("device_token").remove("token").remove("role")
             .apply()
     }
 
-    fun setHosts(context: Context, hosts: List<String>) {
-        prefs(context).edit().putString("hub_hosts", hosts.mapNotNull { hostOf(it) }.distinct().joinToString("\n"))
-            .apply()
+    /** The kept tasks were cleared: any hub may be joined now. */
+    fun clearPrevious(context: Context) {
+        prefs(context).edit().remove("previous_fingerprint").remove("was_paired").apply()
+    }
+
+    /**
+     * Read-only authentication against the candidate(s), using only the saved certificate pin. Do not replace an
+     * identity or send the old credential to a different certificate. Leave saved connection intact on failure.
+     */
+    internal fun saveVerifiedAddresses(context: Context, endpoints: List<HubEndpoint>): Boolean {
+        if (endpoints.isEmpty() || endpoints.size > 8 || endpoints.map { it.port }.distinct().size != 1) return false
+        val pinned = HubEndpoint.pin(fingerprint(context)) ?: return false
+        val oldToken = deviceToken(context).takeIf { it.isNotBlank() } ?: return false
+        val oldAddresses = addresses(context)
+        val client = Trust.client(Trust.Pin(pinned), OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false)
+            .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS))
+        val accepted = endpoints.distinct().all { endpoint ->
+            runCatching {
+                val request = Request.Builder().url(endpoint.origin + "/v1/devices")
+                    .header("Authorization", "Bearer $oldToken").build()
+                client.newCall(request).execute().use { response ->
+                    response.isSuccessful && JSONObject(response.body?.string().orEmpty()).optJSONArray("devices") != null
+                }
+            }.getOrDefault(false)
+        }
+        if (!accepted || HubEndpoint.pin(fingerprint(context)) != pinned || deviceToken(context) != oldToken ||
+            addresses(context) != oldAddresses) return false
+        return prefs(context).edit().putString("hub_hosts", endpoints.map { it.host }.distinct().joinToString("\n"))
+            .putInt("hub_port", endpoints.first().port).remove("hubs").commit()
     }
 
     /** This phone made a device of the hub with the first version's setup token. Blocking. */

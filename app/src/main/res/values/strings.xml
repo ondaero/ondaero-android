@@ -27,10 +27,8 @@
     <string name="connect_searching">Looking…</string>
     <string name="connect_none_found">Nothing found. Make sure the phone is on the same Wi-Fi as your computer.</string>
     <string name="connect_manual">Enter an address instead</string>
-    <string name="connect_address_label">Hub address</string>
     <string name="connect_code_label">Code from your computer</string>
     <string name="connect_join">Connect</string>
-    <string name="connect_later">Not now</string>
     <string name="connect_checking">Connecting…</string>
     <string name="connect_confirm_title">Confirm on your computer</string>
     <string name="connect_confirm_text">Check that your computer shows the same number, then choose Allow there.</string>
@@ -41,6 +39,7 @@
     <string name="connect_problem_denied">The connection was declined on the other device.</string>
     <string name="connect_problem_expired">Nobody confirmed in time. Try again.</string>
     <string name="connect_problem_not_same">This isn\'t the hub from the code. Scan the code again.</string>
+    <string name="connect_problem_other_hub">This code is for a different Hub. Clear the tasks kept from the previous Hub first, or scan that Hub\'s code.</string>
     <string name="devices_title">Devices</string>
     <string name="devices_this">This phone</string>
     <string name="devices_online">Online</string>
@@ -56,7 +55,8 @@
     <string name="devices_failed">That didn\'t work. Check the connection and try again.</string>
     <string name="devices_member_note">Only an owner\'s device can add or remove devices.</string>
     <string name="devices_hub_addresses">Hub addresses</string>
-    <string name="devices_hub_addresses_hint">One per line. Only needed for a VPN or away from home.</string>
+    <string name="devices_addresses_invalid">Enter a valid address or host name on each line. Existing addresses were kept.</string>
+    <string name="devices_addresses_saved">Addresses saved. Reconnecting to the Hub…</string>
     <string name="devices_save">Save</string>
     <string name="devices_disconnect">Disconnect this phone</string>
     <string name="devices_disconnect_short">Disconnect</string>
@@ -91,6 +91,11 @@
     <string name="shade_no_server">Not connected — open Ondaero to connect</string>
     <string name="shade_refused">Ondaero Hub didn\'t let this phone in</string>
     <string name="shade_removed">This phone was removed — connect it again in Ondaero</string>
+    <string name="shade_music_pause">Pause ♪</string>
+    <string name="shade_music_play">Play ♪</string>
+    <string name="shade_music_next">Next</string>
+    <string name="shade_task">Task</string>
+    <string name="shade_task_new">New task</string>
     <string name="shade_off">Off</string>
     <!-- The shared timer -->
     <string name="phase_idle">Timer</string>

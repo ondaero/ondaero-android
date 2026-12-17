@@ -43,7 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
 import com.ondaero.android.ui.GlassCard
+import com.ondaero.android.ui.rowInset
 import com.ondaero.android.ui.GlassRow
 import com.ondaero.android.ui.IconTile
 import com.ondaero.android.ui.IsleTheme
@@ -67,6 +69,8 @@ import java.util.concurrent.TimeUnit
  * from.
  */
 class ShareActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Language.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         LookStore.load(this)
         super.onCreate(savedInstanceState)
@@ -87,12 +91,12 @@ class ShareActivity : ComponentActivity() {
 
 /** What was shared: a link, words, or files. */
 data class Shared(val text: String?, val files: List<Uri>) {
-    val what: String
-        get() = when {
-            files.size > 1 -> "${files.size} файла"
-            files.size == 1 -> "Файл"
-            text != null && Asks.link(text) -> "Ссылка"
-            else -> "Текст"
+    fun what(context: android.content.Context): String =
+        when {
+            files.size > 1 -> context.resources.getQuantityString(R.plurals.share_files, files.size, files.size)
+            files.size == 1 -> context.getString(R.string.share_file)
+            text != null && Asks.link(text) -> context.getString(R.string.share_link)
+            else -> context.getString(R.string.share_text)
         }
 
     companion object {
@@ -213,23 +217,23 @@ private fun Sheet(shared: Shared, done: () -> Unit) {
                 Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(12.dp)
                     .clickable(remember { MutableInteractionSource() }, null) {},
             ) {
-                Text("Отправить на устройство", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.share_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.rowInset())
                 Text(
-                    state ?: listOfNotNull(shared.what, shared.text?.take(80)).joinToString(" · "),
+                    state ?: listOfNotNull(shared.what(context), shared.text?.take(80)).joinToString(" · "),
                     color = palette.secondary, maxLines = 2,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                    modifier = Modifier.rowInset(),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (computers.isEmpty()) {
                         Text(
-                            if (status == Sync.Status.Online) "Других устройств пока нет" else "Подключаюсь к серверу…",
-                            color = palette.secondary, modifier = Modifier.padding(vertical = 12.dp),
+                            stringResource(if (status == Sync.Status.Online) R.string.share_no_devices else R.string.shade_connecting),
+                            color = palette.secondary, modifier = Modifier.rowInset(),
                         )
                     }
                     computers.forEach { computer ->
                         GlassRow(
                             computer.name,
-                            if (computer.online) "в сети" else "не в сети",
+                            stringResource(if (computer.online) R.string.devices_online else R.string.devices_offline),
                             leading = {
                                 IconTile(when (computer.kind) {
                                     "phone" -> Icons.Rounded.PhoneAndroid
@@ -240,14 +244,13 @@ private fun Sheet(shared: Shared, done: () -> Unit) {
                             },
                             onClick = {
                                 if (state != null || !computer.online) return@GlassRow
-                                state = "Отправляю на «${computer.name}»…"
+                                state = context.getString(R.string.share_sending, computer.name)
                                 scope.launch {
                                     val ok = Sender.send(context, computer.id, shared)
-                                    state = if (ok) "Отправлено на «${computer.name}»" else "Не получилось отправить"
+                                    state = if (ok) context.getString(R.string.share_sent, computer.name) else context.getString(R.string.share_failed)
                                     // Kept in the shade too (files have their own note): the sheet closes in a moment.
-                                    if (shared.files.isEmpty()) Shade.note(context, if (ok) "Отправлено на «${computer.name}»"
-                                        else "Не отправлено на «${computer.name}»",
-                                        if (ok) "Ждёт там в «Загрузках»" else "Сервер не принял — попробуйте ещё раз",
+                                    if (shared.files.isEmpty()) Shade.note(context, context.getString(if (ok) R.string.share_sent else R.string.share_not_sent, computer.name),
+                                        context.getString(if (ok) R.string.share_waits else R.string.share_refused),
                                         Shade.SHARE_CHANNEL, null)
                                     delay(if (ok) 700 else 1600)
                                     done()

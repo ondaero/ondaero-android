@@ -15,6 +15,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +28,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -33,6 +39,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.runtime.key
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
@@ -69,13 +80,19 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.Hub
 import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskFields
+import com.ondaero.android.TaskListOps
 import com.ondaero.android.TaskPrefs
 import com.ondaero.android.TaskViews
 import kotlinx.coroutines.Dispatchers
@@ -88,23 +105,27 @@ import java.time.ZoneId
 class PlannerActions(
     val open: (Sync.Task) -> Unit,
     val complete: (Sync.Task) -> Unit,
+    val delete: (Sync.Task) -> Unit,
     val search: () -> Unit,
     val settings: () -> Unit,
     /** The quick entry pointed at a day (its date shown on it before saving), and focused. */
     val addOn: (LocalDate) -> Unit,
+    /** A word over the tabs for a few seconds, with Undo when `back` is given. */
+    val offer: (String, (() -> Unit)?) -> Unit,
 )
 
 @Composable
 private fun PlannerList(state: LazyListState, padding: PaddingValues, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        verticalArrangement = Arrangement.spacedBy(Ui.gap), content = content)
 }
 
 @Composable
 private fun TaskCard(tasks: List<Sync.Task>, lists: List<Sync.TaskList>, words: Words, showList: Boolean, act: PlannerActions) {
-    GlassCard(padding = 4.dp) {
+    GlassCard(rows = true) {
         tasks.forEach { task ->
-            PlannerTaskRow(task, lists, words, showList, act.complete, act.open)
+            // Keyed: a row deleted takes its own state (its swipe, its menu) with it.
+            key(task.id) { PlannerTaskRow(task, lists, words, showList, act.complete, act.open, act.delete) }
         }
     }
 }
@@ -116,18 +137,39 @@ private fun TaskCard(tasks: List<Sync.Task>, lists: List<Sync.TaskList>, words: 
  * into My day by itself. The next seven days are one tap away.
  */
 @Composable
-fun TodayScreen(state: LazyListState, padding: PaddingValues, act: PlannerActions, next7: () -> Unit) {
+fun TodayScreen(state: LazyListState, padding: PaddingValues, act: PlannerActions,
+    ownHub: (() -> Unit)? = null, offline: () -> Unit = {}, next7: () -> Unit) {
     val tasks by Sync.tasks.collectAsStateWithLifecycle()
     val lists by Sync.lists.collectAsStateWithLifecycle()
     val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
     val words = rememberWords()
     val today = LocalDate.now()
-    val mine = TaskViews.myDay(tasks, today, prefs.showDone)
-    val all = TaskViews.myDay(tasks, today, true)
+    val plans by Sync.personalPlans.collectAsStateWithLifecycle()
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    val person by Sync.person.collectAsStateWithLifecycle()
+    val paired = Hub.configured(LocalContext.current)
+    val plannedTasks = remember(tasks, plans, capabilities, person, lists) { tasks.map { Sync.plannerTask(it, plans) } }
+    val mine = TaskViews.myDay(plannedTasks, today, prefs.showDone)
+    val all = TaskViews.myDay(plannedTasks, today, true)
     var picking by rememberSaveable { mutableStateOf(false) }
+    val typing = WindowInsets.isImeVisible
     PlannerList(state, padding) {
         item(key = "top") {
             PlannerTopBar(stringResource(R.string.pl_my_day), words.longDay(today), search = act.search, settings = act.settings)
+        }
+        if (ownHub != null && !typing) item(key = "own-hub") {
+            GlassCard {
+                Text(stringResource(R.string.own_hub_intro), style = MaterialTheme.typography.bodyMedium)
+                GlassButton(stringResource(R.string.own_hub_connect), modifier = Modifier.fillMaxWidth(),
+                    prominent = true, onClick = ownHub)
+                TextButton(onClick = offline) { Text(stringResource(R.string.own_hub_offline)) }
+            }
+        }
+        // Paired, and the hub has not said yet whether My day is private there: choices wait for it.
+        if (capabilities == null && paired) {
+            item(key = "plan_unavailable") {
+                Text(stringResource(R.string.pl_plan_waiting), style = MaterialTheme.typography.bodySmall)
+            }
         }
         item(key = "progress") {
             if (all.isNotEmpty()) {
@@ -143,7 +185,7 @@ fun TodayScreen(state: LazyListState, padding: PaddingValues, act: PlannerAction
         } else {
             item(key = "mine") { TaskCard(mine, lists, words, true, act) }
         }
-        item(key = "more") {
+        if (!typing) item(key = "more") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton(stringResource(R.string.pl_add_from_lists), Icons.Rounded.Add, Modifier.fillMaxWidth(),
                     prominent = mine.isEmpty()) { picking = true }
@@ -151,7 +193,7 @@ fun TodayScreen(state: LazyListState, padding: PaddingValues, act: PlannerAction
             }
         }
     }
-    if (picking) AddFromLists(tasks, lists, words, today) { picking = false }
+    if (picking) AddFromLists(plannedTasks, lists, words, today) { picking = false }
 }
 
 /** Open tasks to take into My day, one by one: the likely ones first. None is added until the person taps it. */
@@ -183,7 +225,10 @@ private fun PickRow(task: Sync.Task, lists: List<Sync.TaskList>, words: Words, t
             val where = listOfNotNull(TaskViews.listOf(task, lists)?.name, words.due(task)).joinToString(" · ")
             if (where.isNotEmpty()) Text(where, style = MaterialTheme.typography.labelMedium)
         }
-        IconButton({ Sync.change(task) { it.copy(planDay = today.toString()) } }) {
+        val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+        val person by Sync.person.collectAsStateWithLifecycle()
+        val enabled = remember(task, capabilities, person) { Sync.canSetPlan(task) }
+        IconButton({ Sync.setPlan(task, today.toString()) }, enabled = enabled) {
             Icon(Icons.Rounded.Add, stringResource(R.string.pl_add_from_lists), tint = palette.accent)
         }
     }
@@ -215,6 +260,114 @@ fun Next7Screen(state: LazyListState, padding: PaddingValues, act: PlannerAction
 
 // Lists
 
+@Composable
+private fun TeamControls(spaces: List<Sync.Space>) {
+    val status by Sync.status.collectAsStateWithLifecycle()
+    val me by Sync.person.collectAsStateWithLifecycle()
+    val reply by Sync.teamReply.collectAsStateWithLifecycle()
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    var pending by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<Int?>(null) }
+    var invites by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var create by rememberSaveable { mutableStateOf(false) }
+    var inviteTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var emailTo by rememberSaveable { mutableStateOf<String?>(null) }
+    // The one-time code from an invite email: never kept in saved state.
+    var claiming by remember { mutableStateOf(false) }
+    // Only a hub that says it has workspaces: an older one drops t:"team" without a word.
+    val online = status == Sync.Status.Online && capabilities?.team == true
+    val email = online && capabilities?.inviteEmail == true
+    LaunchedEffect(online) {
+        if (online) Sync.teamRequest("invites_list") else invites = emptyList()
+    }
+    LaunchedEffect(reply) {
+        val response = reply ?: return@LaunchedEffect
+        val ok = response.optBoolean("ok")
+        val operation = response.optString("op")
+        if (operation == "invites_list" && ok && online) {
+            response.optJSONArray("result")?.let { list ->
+                invites = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            }
+        }
+        if (response.optString("request_id") == pending) {
+            pending = null
+            failed = !ok
+            notice = when {
+                ok && operation == "invite_email" -> R.string.pl_team_email_queued
+                ok && operation == "invite_email_claim" -> R.string.pl_team_code_joined
+                !ok && response.optString("error") == "mail_rate_limit" -> R.string.pl_team_email_limit
+                !ok && response.optString("error").startsWith("mail_") -> R.string.pl_team_email_failed
+                else -> null
+            }
+            if (notice != null) failed = false
+            if (ok && (operation == "invite_accept" || operation == "invite_email_claim")) Sync.teamRequest("invites_list")
+        }
+    }
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            kotlinx.coroutines.delay(8_000)
+            pending = null
+            failed = true
+        }
+    }
+    fun request(operation: String, fields: Map<String, String>) {
+        if (!online || pending != null) return
+        failed = false
+        notice = null
+        pending = Sync.teamRequest(operation, fields)
+    }
+    if (!online) return
+    if (create) NameDialog(stringResource(R.string.pl_team_create), "", stringResource(R.string.pl_create), { create = false }) {
+        create = false
+        request("space_create", mapOf("name" to it))
+    }
+    inviteTo?.let { space ->
+        NameDialog(stringResource(R.string.pl_team_person_id), "", stringResource(R.string.pl_team_invite), { inviteTo = null }) {
+            inviteTo = null
+            request("invite_create", mapOf("space_id" to space, "person_id" to it, "role" to "editor"))
+        }
+    }
+    emailTo?.let { space ->
+        NameDialog(stringResource(R.string.pl_team_email_title), "", stringResource(R.string.pl_team_invite), { emailTo = null },
+            label = stringResource(R.string.pl_team_email_address), keyboard = KeyboardType.Email) {
+            emailTo = null
+            request("invite_email", mapOf("space_id" to space, "email" to it.trim(), "role" to "editor"))
+        }
+    }
+    if (claiming) {
+        NameDialog(stringResource(R.string.pl_team_code_title), "", stringResource(R.string.pl_team_code_join), { claiming = false },
+            label = stringResource(R.string.pl_team_code_label), secret = true) {
+            claiming = false
+            request("invite_email_claim", mapOf("code" to it.trim()))
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = { create = true }, enabled = pending == null) {
+            Text(stringResource(R.string.pl_team_create))
+        }
+        me?.let { Text(stringResource(R.string.pl_team_my_id, it.id), style = MaterialTheme.typography.bodySmall) }
+        spaces.filter { it.role == "owner" }.forEach { space ->
+            TextButton(onClick = { inviteTo = space.id }, enabled = pending == null) {
+                Text(stringResource(R.string.pl_team_invite_to, space.name))
+            }
+            if (email) TextButton(onClick = { emailTo = space.id }, enabled = pending == null) {
+                Text(stringResource(R.string.pl_team_email_to, space.name))
+            }
+        }
+        if (email) TextButton(onClick = { claiming = true }, enabled = pending == null) {
+            Text(stringResource(R.string.pl_team_code_title))
+        }
+        invites.forEach { invitation ->
+            TextButton(onClick = { request("invite_accept", mapOf("invite_id" to invitation.optString("id"))) }, enabled = pending == null) {
+                Text(stringResource(R.string.pl_team_accept, invitation.optString("space_name")))
+            }
+        }
+        if (failed) Text(stringResource(R.string.pl_team_failed), color = LocalPalette.current.danger)
+        notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
 /** The lists, each with how many are open; a list opens in place, its tools over its tasks. */
 @Composable
 fun ListsScreen(
@@ -226,7 +379,20 @@ fun ListsScreen(
 ) {
     val tasks by Sync.tasks.collectAsStateWithLifecycle()
     val lists by Sync.lists.collectAsStateWithLifecycle()
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
+    if (opened == "all-tasks") {
+        androidx.activity.compose.BackHandler { open(null) }
+        val words = rememberWords()
+        PlannerList(state, padding) {
+            item(key = "top") { PlannerTopBar(stringResource(R.string.pl_all_tasks), back = { open(null) }, search = act.search, settings = act.settings) }
+            if (tasks.isEmpty()) item(key = "empty-all") {
+                EmptyNote(stringResource(R.string.pl_list_empty), stringResource(R.string.pl_list_empty_hint))
+            }
+            items(tasks, key = { it.id }) { task -> TaskCard(listOf(task), lists, words, true, act) }
+        }
+        return
+    }
     if (opened != null) {
         val all = withDefault(lists, stringResource(R.string.pl_default_list))
         ListPage(all.firstOrNull { it.id == opened }, all, padding, act) { open(null) }
@@ -241,22 +407,33 @@ fun ListsScreen(
     }
     PlannerList(state, padding) {
         item(key = "top") { PlannerTopBar(stringResource(R.string.pl_lists_title), search = act.search, settings = act.settings) }
-        item(key = "lists") {
-            GlassCard(padding = 6.dp) {
-                shown.forEach { list ->
-                    val count = TaskViews.inList(tasks, list, shown).count { !it.done }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
-                        .clickable { open(list.id) }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.AutoMirrored.Rounded.List, palette.accent, 32.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(list.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("$count", style = MaterialTheme.typography.labelLarge, color = palette.secondary)
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+        item(key = "all-tasks-entry") {
+            GlassButton(stringResource(R.string.pl_all_tasks), Icons.AutoMirrored.Rounded.List, Modifier.fillMaxWidth()) { open("all-tasks") }
+        }
+        shown.groupBy { it.spaceId }.forEach { (spaceId, group) ->
+            val spaceName = spaces.firstOrNull { it.id == spaceId }?.name
+            item(key = "lists:${spaceId.orEmpty()}") {
+                if (!spaceName.isNullOrBlank()) SectionTitle(spaceName, Modifier.padding(bottom = 6.dp))
+                GlassCard(rows = true) {
+                    group.forEach { list ->
+                        key(list.id) {
+                            val count = TaskViews.inList(tasks, list, shown).count { !it.done }
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                // A tap opens the list; a long press, its menu (rename, clear completed, delete).
+                                GlassRow(list.name, leading = { IconTile(Icons.AutoMirrored.Rounded.List, palette.accent) },
+                                    onClick = { open(list.id) }, onLongClick = { menu = true }) {
+                                    Text("$count", style = MaterialTheme.typography.labelLarge, color = palette.secondary)
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+                                }
+                                ListMenu(list, shown, act, menu, { menu = false })
+                            }
+                        }
                     }
                 }
             }
         }
+        item(key = "team") { TeamControls(spaces) }
         item(key = "new") {
             GlassButton(stringResource(R.string.pl_new_list), Icons.Rounded.Add, Modifier.fillMaxWidth()) { naming = true }
         }
@@ -284,16 +461,15 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
     val inside = TaskViews.inList(tasks, list, all)
     val shown = TaskViews.arrange(inside, LocalDate.now(), sort, filter, showDone, query)
     val name = list?.name ?: stringResource(R.string.pl_default_list)
-    var renaming by rememberSaveable(key) { mutableStateOf(false) }
-    if (renaming && list != null && list.id.isNotEmpty()) NameDialog(stringResource(R.string.pl_rename_list), list.name, stringResource(R.string.pl_save), { renaming = false }) { new ->
-        renaming = false
-        Sync.putList(new, list)
-    }
+    var menu by remember { mutableStateOf(false) }
     PlannerList(state, padding) {
-        item(key = "top") { PlannerTopBar(name, back = back, search = act.search, settings = act.settings) }
-        val canRename = list?.spaceId?.let { id -> Sync.spaces.value.firstOrNull { it.id == id }?.role } != "viewer"
-        if (list != null && list.id.isNotEmpty() && canRename) item(key = "rename") {
-            TextButton({ renaming = true }) { Text(stringResource(R.string.pl_rename_list)) }
+        item(key = "top") {
+            PlannerTopBar(name, back = back, search = act.search, settings = act.settings, menu = if (list == null) null else ({
+                Box {
+                    IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.pl_list_actions)) }
+                    ListMenu(list, all, act, menu, { menu = false }, gone = back)
+                }
+            }))
         }
         item(key = "tools") {
             Column {
@@ -374,19 +550,12 @@ fun SearchScreen(padding: PaddingValues, act: PlannerActions, openList: (String)
             EmptyNote(stringResource(R.string.pl_nothing_found), "")
         }
         items(found, key = { (it.task?.id ?: "") + "/" + (it.list?.id ?: "") }) { hit ->
-            GlassCard(padding = 4.dp) {
+            GlassCard(rows = true) {
                 if (hit.task != null) {
-                    PlannerTaskRow(hit.task, lists, words, true, act.complete, act.open)
+                    PlannerTaskRow(hit.task, lists, words, true, act.complete, act.open, act.delete)
                 } else if (hit.list != null) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { openList(hit.list.id) }.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.AutoMirrored.Rounded.List, palette.accent, 32.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(hit.list.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.pl_list_found), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
+                    GlassRow(hit.list.name, stringResource(R.string.pl_list_found),
+                        leading = { IconTile(Icons.AutoMirrored.Rounded.List, palette.accent) }, onClick = { openList(hit.list.id) })
                 }
             }
         }
@@ -454,64 +623,97 @@ fun CalendarScreen(state: LazyListState, padding: PaddingValues, act: PlannerAct
             runCatching { phoneEvents(context, from, count) }.getOrDefault(emptyList())
         } else emptyList()
     }
+    val today = LocalDate.now()
     val step = if (mode == TaskPrefs.CalendarMode.Schedule) 7L else count
-    PlannerList(state, padding) {
-        item(key = "top") {
-            PlannerTopBar(stringResource(R.string.pl_tab_calendar), words.month(from), search = act.search, settings = act.settings)
-        }
-        item(key = "controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassButton(stringResource(R.string.pl_cal_today), prominent = day != LocalDate.now()) { moveTo(LocalDate.now()) }
-                    Spacer(Modifier.weight(1f))
-                    IconButton({ moveTo(day.minusDays(step)) }) { Icon(Icons.Rounded.ChevronLeft, stringResource(R.string.pl_previous)) }
-                    IconButton({ moveTo(day.plusDays(step)) }) { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.pl_next)) }
+    val days = (0 until count).map { from.plusDays(it) }
+    val direction = LocalLayoutDirection.current
+    val start = padding.calculateStartPadding(direction)
+    val end = padding.calculateEndPadding(direction)
+    val bodyPadding = PaddingValues(start = start, end = end, top = 6.dp, bottom = padding.calculateBottomPadding())
+    val modes = listOf(stringResource(R.string.pl_cal_schedule), stringResource(R.string.pl_cal_day),
+        stringResource(R.string.pl_cal_3days), stringResource(R.string.pl_cal_week))
+    LaunchedEffect(day, mode) { state.scrollToItem(0) }
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        Column(Modifier.fillMaxWidth().padding(start = start, end = end)) {
+            PlannerTopBar(stringResource(R.string.pl_tab_calendar), words.longDay(day), search = act.search, settings = act.settings)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassButton(stringResource(R.string.pl_cal_today), modifier = Modifier.heightIn(min = 48.dp),
+                    prominent = day != today) {
+                    if (day == today) state.requestScrollToItem(0) else moveTo(today)
                 }
-                Segmented(
-                    listOf(stringResource(R.string.pl_cal_schedule), stringResource(R.string.pl_cal_day),
-                        stringResource(R.string.pl_cal_3days), stringResource(R.string.pl_cal_week)),
-                    mode.ordinal,
-                ) { index -> TaskPrefs.change(context) { it.copy(calendarMode = TaskPrefs.CalendarMode.entries[index]) } }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(true, {}, { Text(stringResource(R.string.pl_cal_source)) }, enabled = false)
-                    FilterChip(phoneOn && allowed, {
-                        if (!allowed) ask.launch(Manifest.permission.READ_CALENDAR) else phoneOn = !phoneOn
-                    }, { Text(stringResource(R.string.pl_phone_calendars)) },
-                        leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(16.dp)) })
-                }
+                Spacer(Modifier.weight(1f))
+                IconButton({ moveTo(day.minusDays(step)) }) { Icon(Icons.Rounded.ChevronLeft, stringResource(R.string.pl_previous)) }
+                IconButton({ moveTo(day.plusDays(step)) }) { Icon(Icons.Rounded.ChevronRight, stringResource(R.string.pl_next)) }
             }
         }
-        val days = (0 until count).map { from.plusDays(it) }
-        days.forEach { d ->
-            val due = TaskViews.on(tasks, d, prefs.showDone)
-            val dayEvents = events.filter { it.day == d }
-            if (mode == TaskPrefs.CalendarMode.Schedule && due.isEmpty() && dayEvents.isEmpty() && d != LocalDate.now()) return@forEach
-            item(key = "h$d") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle(words.day(d), Modifier.weight(1f))
-                    TextButton({ act.addOn(d) }) { Icon(Icons.Rounded.Add, stringResource(R.string.pl_add), Modifier.size(18.dp)) }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            PlannerList(state, bodyPadding) {
+                item(key = "controls") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            modes.forEachIndexed { i, label ->
+                                FilterChip(selected = i == mode.ordinal, onClick = {
+                                    TaskPrefs.change(context) { it.copy(calendarMode = TaskPrefs.CalendarMode.entries[i]) }
+                                }, label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
+                            }
+                        }
+                        if (mode == TaskPrefs.CalendarMode.Week || mode == TaskPrefs.CalendarMode.ThreeDays) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                days.forEach { date ->
+                                    val label = words.longDay(date)
+                                    FilterChip(selected = date == day, onClick = { moveTo(date) },
+                                        label = { Text(date.dayOfMonth.toString()) },
+                                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label })
+                                }
+                            }
+                        }
+                        Text(stringResource(R.string.pl_cal_source), style = MaterialTheme.typography.labelMedium)
+                        FilterChip(phoneOn && allowed, {
+                            if (!allowed) ask.launch(Manifest.permission.READ_CALENDAR) else phoneOn = !phoneOn
+                        }, { Text(stringResource(R.string.pl_phone_calendars)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(16.dp)) })
+                    }
                 }
-            }
-            item(key = "c$d") {
-                GlassCard(padding = 6.dp) {
-                    if (due.isEmpty() && dayEvents.isEmpty()) {
-                        Text(stringResource(R.string.pl_cal_nothing), color = palette.secondary, modifier = Modifier.padding(10.dp))
-                    }
-                    // All day: a filled band; at a time: the time first, as in a schedule.
-                    due.filter { it.dueTime == null }.forEach { task -> AllDayChip(task, act) }
-                    dayEvents.filter { it.allDay }.forEach { EventLine(null, it.title, palette.secondary) }
-                    val timed = due.filter { it.dueTime != null }.map { it.dueTime!! to it }
-                    val timedEvents = dayEvents.filter { !it.allDay }.map {
-                        words.time(Instant.ofEpochMilli(it.begin).atZone(ZoneId.systemDefault()).toLocalTime()) to it
-                    }
-                    timed.sortedBy { it.first }.forEach { (time, task) ->
+
+                days.forEach { d ->
+                    val due = TaskViews.on(tasks, d, prefs.showDone)
+                    val dayEvents = events.filter { it.day == d }
+                    if (mode == TaskPrefs.CalendarMode.Schedule && !TaskViews.showScheduleDay(d, day, today, due.isNotEmpty() || dayEvents.isNotEmpty())) return@forEach
+                    item(key = "h$d") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(TaskFields.timeOf(time)?.let(words::time) ?: time, style = MaterialTheme.typography.labelLarge,
-                                color = palette.accent, modifier = Modifier.width(64.dp).padding(start = 8.dp))
-                            Box(Modifier.weight(1f)) { PlannerTaskRow(task, lists, words, true, act.complete, act.open) }
+                            if (d == day) {
+                                Text(words.day(d), style = MaterialTheme.typography.titleMedium, color = palette.accent, modifier = Modifier.weight(1f))
+                            } else {
+                                SectionTitle(words.day(d), Modifier.weight(1f))
+                            }
+                            TextButton({ act.addOn(d) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Icon(Icons.Rounded.Add, stringResource(R.string.pl_add), Modifier.size(18.dp))
+                            }
                         }
                     }
-                    timedEvents.forEach { (time, event) -> EventLine(time, event.title, palette.secondary) }
+                    item(key = "c$d") {
+                        GlassCard(rows = true) {
+                            if (due.isEmpty() && dayEvents.isEmpty()) {
+                                Text(stringResource(R.string.pl_cal_nothing), color = palette.secondary, modifier = Modifier.padding(10.dp))
+                            }
+                            // All day: a filled band; at a time: the time first, as in a schedule.
+                            due.filter { it.dueTime == null }.forEach { task -> AllDayChip(task, act) }
+                            dayEvents.filter { it.allDay }.forEach { EventLine(null, it.title, palette.secondary) }
+                            val timed = due.filter { it.dueTime != null }.map { it.dueTime!! to it }
+                            val timedEvents = dayEvents.filter { !it.allDay }.map {
+                                words.time(Instant.ofEpochMilli(it.begin).atZone(ZoneId.systemDefault()).toLocalTime()) to it
+                            }
+                            timed.sortedBy { it.first }.forEach { (time, task) ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(TaskFields.timeOf(time)?.let(words::time) ?: time, style = MaterialTheme.typography.labelLarge,
+                                        color = palette.accent, modifier = Modifier.width(64.dp).padding(start = 8.dp))
+                                    Box(Modifier.weight(1f)) { PlannerTaskRow(task, lists, words, true, act.complete, act.open, act.delete) }
+                                }
+                            }
+                            timedEvents.forEach { (time, event) -> EventLine(time, event.title, palette.secondary) }
+                        }
+                    }
                 }
             }
         }
@@ -543,15 +745,21 @@ private fun EventLine(time: String?, title: String, color: Color) {
 
 /** A list's name asked for: a new list, or a new name. Nothing happens with an empty name. */
 @Composable
-private fun NameDialog(title: String, start: String, confirm: String, cancel: () -> Unit, done: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(start) }
+private fun NameDialog(
+    title: String, start: String, confirm: String, cancel: () -> Unit,
+    label: String? = null, keyboard: KeyboardType = KeyboardType.Text, secret: Boolean = false,
+    done: (String) -> Unit,
+) {
+    // A secret (a one-time code) stays in memory only, never in the saved instance state.
+    var text by if (secret) remember { mutableStateOf(start) } else rememberSaveable { mutableStateOf(start) }
     val focus = remember { FocusRequester() }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = cancel,
         title = { Text(title) },
         text = {
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                label = { Text(stringResource(R.string.pl_list_name)) })
+                label = { Text(label ?: stringResource(R.string.pl_list_name)) },
+                keyboardOptions = KeyboardOptions(keyboardType = keyboard))
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         },
         confirmButton = { TextButton({ if (text.isNotBlank()) done(text) }, enabled = text.isNotBlank()) { Text(confirm) } },
@@ -562,3 +770,70 @@ private fun NameDialog(title: String, start: String, confirm: String, cancel: ()
 /** The lists, with a default one of this phone's own when the hub has given none: where tasks with no list are. */
 fun withDefault(lists: List<Sync.TaskList>, name: String): List<Sync.TaskList> =
     if (lists.any { it.default }) lists else listOf(Sync.TaskList("", name, -1, true, 0)) + lists
+
+/**
+ * A list's menu, the same from its row (long press) and its page (⋮): rename, clear completed (with Undo), and
+ * delete, which asks first and says how many tasks go with it. Delete is offered only where it can be done: not
+ * for the default list or a viewer, and at a hub only when it says it deletes lists.
+ */
+@Composable
+private fun ListMenu(
+    list: Sync.TaskList,
+    all: List<Sync.TaskList>,
+    act: PlannerActions,
+    expanded: Boolean,
+    dismiss: () -> Unit,
+    gone: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val tasks by Sync.tasks.collectAsStateWithLifecycle()
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    val person by Sync.person.collectAsStateWithLifecycle()
+    val standalone = !Hub.configured(context) && person == null
+    var renaming by rememberSaveable(list.id) { mutableStateOf(false) }
+    var deleting by rememberSaveable(list.id) { mutableStateOf(false) }
+    val canRename = TaskListOps.canRename(list, spaces)
+    val canDelete = TaskListOps.canDelete(list, spaces, standalone, capabilities)
+    val done = TaskListOps.completed(tasks, list, all)
+    val canClear = done.isNotEmpty() && !TaskListOps.viewOnly(list, spaces)
+    DropdownMenu(expanded, dismiss) {
+        if (canRename) DropdownMenuItem({ Text(stringResource(R.string.pl_rename_list)) }, onClick = {
+            dismiss()
+            renaming = true
+        }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
+        DropdownMenuItem({ Text(stringResource(R.string.pl_clear_completed)) }, enabled = canClear, onClick = {
+            dismiss()
+            val cleared = Sync.clearCompleted(list)
+            if (cleared.isNotEmpty()) {
+                act.offer(context.resources.getQuantityString(R.plurals.pl_cleared_snack, cleared.size, cleared.size)) {
+                    cleared.forEach { (task, stamp) -> Sync.restoreTask(task, stamp) }
+                }
+            }
+        }, leadingIcon = { Icon(Icons.Rounded.DoneAll, null) })
+        if (canDelete) DropdownMenuItem({ Text(stringResource(R.string.pl_delete_list), color = palette.danger) }, onClick = {
+            dismiss()
+            deleting = true
+        }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = palette.danger) })
+    }
+    if (renaming) NameDialog(stringResource(R.string.pl_rename_list), list.name, stringResource(R.string.pl_save), { renaming = false }) { new ->
+        renaming = false
+        Sync.putList(new, list)
+    }
+    if (deleting) {
+        val count = TaskListOps.tasksOf(tasks, list.id).size
+        ConfirmDialog(
+            stringResource(R.string.pl_delete_list_title, list.name),
+            if (count == 0) stringResource(R.string.pl_delete_list_empty)
+            else context.resources.getQuantityString(R.plurals.pl_delete_list_tasks, count, count),
+            stringResource(R.string.pl_delete_list_confirm),
+            dismiss = { deleting = false },
+        ) {
+            deleting = false
+            Sync.deleteList(list)
+            act.offer(context.getString(R.string.pl_list_deleted, list.name), null)
+            gone()
+        }
+    }
+}

@@ -194,10 +194,15 @@ object Sync {
     private val waiting = ArrayDeque<String>()
     /** Task changes the hub has not confirmed (see [TaskOutbox]): kept with the cache, sent whenever the line is up. */
     private val unsent = LinkedHashMap<String, Long?>()
+    private val _pendingTaskIds = MutableStateFlow<Set<String>>(emptySet())
+    val pendingTaskIds: StateFlow<Set<String>> = _pendingTaskIds
+    // Caller holds the outbox lock; the immutable copy also lets Compose react to exact confirmations.
+    private fun publishPendingTasks() { _pendingTaskIds.value = unsent.keys.toSet() }
 
     /** What was last known, read back (for a widget drawn before the line is up). */
     fun warm(context: Context) {
         if (!::app.isInitialized) app = context.applicationContext
+        if (!Hub.configured(app)) _status.value = Status.NoServer
         restore()
     }
 
@@ -292,9 +297,12 @@ object Sync {
             if (socket !== webSocket) return@execute
             socket = null
             if (code == 401 || code == 4001) {
-                // The hub no longer knows this phone: it was removed there. It does not come back by itself.
+                // The hub no longer knows this phone: it was removed there. It does not come back by itself; the phone
+                // goes on alone with what it has, and may join that hub again.
                 Hub.prefs(app).edit().remove("device_token").apply()
                 if (Hub.setupToken(app).length < 16) {
+                    Hub.forget(app)
+                    dropIdentity()
                     _status.value = Status.Removed
                     return@execute
                 }
@@ -308,6 +316,45 @@ object Sync {
 
     private fun received(message: JSONObject) {
         when (message.optString("t")) {
+            "assistant_chat_result" -> _assistantChatReply.value = message
+            "list_result" -> {
+                val id = synchronized(unsentListDeletes) { listRequests.remove(message.optString("request_id")) }
+                val refusal = TaskListOps.refusal(message)
+                // Refused: the deletion is dropped; the hub sends the list and its tasks again, and they come back.
+                if (id != null && refusal != null) {
+                    synchronized(unsentListDeletes) { unsentListDeletes.remove(id) }
+                    _listRefused.value = ListRefusal(id, refusal)
+                    keep()
+                }
+            }
+            "team_result" -> {
+                when (message.optString("op")) {
+                    "plan_list" -> if (message.optString("request_id") == planSnapshotId && message.optBoolean("ok")) {
+                        message.optJSONArray("result")?.let { array ->
+                            planSnapshot = (0 until array.length()).mapNotNull { i ->
+                                val row = array.optJSONObject(i) ?: return@mapNotNull null
+                                row.optString("task_id").ifEmpty { null }?.let { it to row.optString("day") }
+                            }.toMap()
+                            planListed = true
+                            publishPlans()
+                            sendPendingPlans()
+                        }
+                    }
+                    "plan_set" -> {
+                        val sent = planRequests.remove(message.optString("request_id"))
+                        if (sent != null) {
+                            planPending = Plans.settle(planPending, sent.first, sent.second)
+                            if (message.optBoolean("ok")) message.optJSONObject("result")?.let(::readPlanChange)
+                            // Refused (the task gone, say): the hub's own list is the truth again.
+                            else planSnapshotId = teamRequest("plan_list")
+                            publishPlans()
+                        }
+                    }
+                    else -> _teamReply.value = message
+                }
+            }
+            "team_plan_changed" -> if (planListed) readPlanChange(message)
+            "team_invites_changed" -> teamRequest("invites_list")
             "welcome" -> {
                 val tls = message.optJSONObject("tls")
                 val seen = pin?.seen
@@ -344,9 +391,19 @@ object Sync {
                     _tasks.value = tasks
                     unsent.clear()
                     unsent.putAll(still)
+                    publishPendingTasks()
                 }
                 message.optJSONArray("lists")?.let { _lists.value = mergeLists(listsOf(it)) }
+                // Lists deleted here that the hub has not heard of yet stay gone, with their tasks.
+                synchronized(unsentListDeletes) {
+                    val (store, still) = TaskListOps.merge(_lists.value, _tasks.value, unsentListDeletes)
+                    _lists.value = store.lists
+                    _tasks.value = store.tasks
+                    unsentListDeletes.clear()
+                    unsentListDeletes.putAll(still)
+                }
                 readPeople(message)
+                welcomedCapabilities(TeamCapabilities.of(message.optJSONObject("team_capabilities")))
                 sendUnsentLists()
                 message.optJSONObject("settings")?.let { _shared.value = sharedOf(it) }
                 message.optJSONArray("focus_log")?.let { log ->
@@ -415,7 +472,10 @@ object Sync {
                     }
                     _lists.value = (_lists.value.filter { it.id != list.id } + list).sortedBy { it.position }
                 } else {
-                    _lists.value = _lists.value.filter { it.id != message.optString("id") }
+                    // A list deleted (here or elsewhere): its tasks go with it; the hub's task deletes follow.
+                    val id = message.optString("id")
+                    synchronized(unsentListDeletes) { unsentListDeletes.remove(id) }
+                    dropList(id)
                 }
                 keep()
             }
@@ -431,7 +491,9 @@ object Sync {
                     settle(task.id, task.updatedMs)
                     // An older version (the echo of an earlier put, say) never undoes a change the hub has not had yet.
                     val waiting = synchronized(unsent) { unsent.containsKey(task.id) }
-                    if (TeamWire.takes(mine, task, waiting)) {
+                    // A task of a list deleted here, before the hub has heard: it goes with the list.
+                    val listGone = task.listId != null && synchronized(unsentListDeletes) { task.listId in unsentListDeletes }
+                    if (!listGone && TeamWire.takes(mine, task, waiting)) {
                         val kept = _tasks.value.filter { it.id != task.id }
                         _tasks.value = (kept + task).sortedBy { it.createdMs }
                     }
@@ -451,7 +513,7 @@ object Sync {
                 // A member's device (someone else's) may not hand this phone links, text or files.
                 if (sender != null && sender.role != "owner" && name in LOOSE) return
                 // Who asked, by name, for what is said of it ("Файл от «Ноутбук»").
-                val from = sender?.name ?: "компьютера"
+                val from = sender?.name ?: app.getString(R.string.from_computer)
                 val args = (message.optJSONObject("args") ?: JSONObject()).put("_from", from)
                 onCommand?.invoke(name, args)
             }
@@ -656,15 +718,26 @@ object Sync {
         dueDate: String? = null,
         dueTime: String? = null,
         planDay: String? = null,
+        remindAtMs: Long? = null,
     ): Task {
         val now = System.currentTimeMillis() + offsetMs
         val task = Task(
             UUID.randomUUID().toString(), title.trim(), false, now, now,
             dueMs = TaskFields.moment(dueDate, dueTime)?.plus(offsetMs), listId = listId,
-            dueDate = dueDate, dueTime = dueTime, planDay = planDay,
+            dueDate = dueDate, dueTime = dueTime, remindAtMs = remindAtMs,
         )
-        putTask(task)
-        return task
+        val onTask = planMode(task).let { it == PlanMode.Local || it == PlanMode.Shared }
+        val local = if (onTask) task.copy(planDay = planDay) else task
+        putTask(local)
+        if (planDay != null && !onTask) setPlan(task, planDay)
+        return local
+    }
+
+    fun quickAddTask(title: String, selectedListId: String?, dueDate: String?, planDay: String?, remindAtMs: Long?): Task? {
+        if (title.isBlank() || !::app.isInitialized) return null
+        val destination = TeamWire.captureDestination(selectedListId, _lists.value, _spaces.value, standalone()) ?: return null
+        return addTask(title, destination.ifEmpty { null }, dueDate = dueDate, planDay = planDay,
+            remindAtMs = remindAtMs?.plus(offsetMs))
     }
 
     /**
@@ -681,7 +754,7 @@ object Sync {
         putTask(next.copy(title = next.title.trim(), updatedMs = stamp(now)))
     }
 
-    fun setDone(task: Task, done: Boolean) = putTask(task.copy(done = done, updatedMs = stamp(task)))
+    fun setDone(task: Task, done: Boolean) = change(task) { it.copy(done = done) }
 
     fun rename(task: Task, title: String) = putTask(task.copy(title = title.trim(), updatedMs = stamp(task)))
 
@@ -693,7 +766,7 @@ object Sync {
     fun deleteTask(task: Task): Long {
         val stamp = stamp(task)
         _tasks.value = _tasks.value.filter { it.id != task.id }
-        synchronized(unsent) { unsent[task.id] = stamp }
+        synchronized(unsent) { unsent[task.id] = stamp; publishPendingTasks() }
         send(deletion(task.id, stamp))
         keep()
         return stamp
@@ -738,12 +811,73 @@ object Sync {
     private fun sendUnsentLists() {
         val pending = synchronized(unsentLists) { _lists.value.filter { it.id in unsentLists } }
         pending.forEach { send(listPut(it)) }
+        val deletions = synchronized(unsentListDeletes) { unsentListDeletes.toList() }
+        deletions.forEach { (id, stamp) -> sendListDeletion(id, stamp) }
     }
+
+    /** Lists deleted here that the hub has not confirmed: id to the deletion's stamp; kept over a restart. */
+    private val unsentListDeletes = LinkedHashMap<String, Long>()
+
+    /** This device's list deletions the hub has not answered yet: request id to list id (this line only). */
+    private val listRequests = HashMap<String, String>()
+
+    /** A list the hub kept (its own default, or not this person's to delete): for a word on screen. */
+    data class ListRefusal(val listId: String, val why: TaskListOps.Refusal)
+
+    private val _listRefused = MutableStateFlow<ListRefusal?>(null)
+    val listRefused: StateFlow<ListRefusal?> = _listRefused
+
+    fun listRefusalShown() { _listRefused.value = null }
+
+    private fun sendListDeletion(id: String, stamp: Long) {
+        val request = UUID.randomUUID().toString()
+        synchronized(unsentListDeletes) { listRequests[request] = id }
+        send(TaskListOps.deletion(id, stamp, request))
+    }
+
+    /**
+     * A list deleted with its tasks: here at once; at the hub when it hears (offline, the deletion waits). With no
+     * hub, only here. The number of tasks that went with it.
+     */
+    fun deleteList(list: TaskList): Int {
+        val gone = TaskListOps.tasksOf(_tasks.value, list.id).size
+        dropList(list.id)
+        synchronized(unsentLists) { unsentLists.remove(list.id) }
+        if (!standalone()) {
+            val stamp = maxOf(System.currentTimeMillis() + offsetMs, list.updatedMs + 1)
+            synchronized(unsentListDeletes) { unsentListDeletes[list.id] = stamp }
+            sendListDeletion(list.id, stamp)
+        }
+        keep()
+        return gone
+    }
+
+    /** A list and its tasks gone from the phone, and their changes not sent yet with them. */
+    private fun dropList(id: String) {
+        val store = TaskListOps.withoutList(_lists.value, _tasks.value, id)
+        val gone = _tasks.value.filter { it.listId == id }.map { it.id }.toSet()
+        _lists.value = store.lists
+        _tasks.value = store.tasks
+        if (gone.isNotEmpty()) synchronized(unsent) {
+            gone.forEach { unsent.remove(it) }
+            publishPendingTasks()
+        }
+    }
+
+    /** The done tasks of a list deleted, as one change; given back for Undo. */
+    fun clearCompleted(list: TaskList?): List<Pair<Task, Long>> {
+        val all = withBuiltIn(_lists.value)
+        return TaskListOps.completed(_tasks.value, list, all).map { it to deleteTask(it) }
+    }
+
+    /** The lists with the phone's own default when none is the default (as the Lists screen shows them). */
+    private fun withBuiltIn(lists: List<TaskList>): List<TaskList> =
+        if (lists.any { it.default }) lists else listOf(TaskList("", "", -1, true, 0)) + lists
 
     private fun putTask(task: Task) {
         Log.i(TAG, "task out ${task.id.take(8)} at ${task.updatedMs}: ${brief(task)}")
         _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
-        synchronized(unsent) { unsent[task.id] = null }
+        synchronized(unsent) { unsent[task.id] = null; publishPendingTasks() }
         send(putting(task))
         keep()
     }
@@ -783,7 +917,10 @@ object Sync {
     /** The hub's word on a task: the phone's change to it is confirmed once the hub has one as new. */
     private fun settle(id: String, updatedMs: Long) {
         synchronized(unsent) {
-            if (TaskOutbox.settles(unsent, _tasks.value, id, updatedMs)) unsent.remove(id)
+            if (TaskOutbox.settles(unsent, _tasks.value, id, updatedMs)) {
+                unsent.remove(id)
+                publishPendingTasks()
+            }
         }
     }
 
@@ -829,6 +966,218 @@ object Sync {
     }
 
     // Who's who (hub 0.10.0): this person, their spaces and everyone in them.
+
+    private val _assistantChatReply = MutableStateFlow<JSONObject?>(null)
+    internal val assistantChatReply: StateFlow<JSONObject?> = _assistantChatReply
+
+    internal fun assistantChatRequest(operation: AssistantChatWire.Operation, text: String? = null): String? {
+        val personId = _me.value?.id ?: return null
+        if (_status.value != Status.Online || _capabilities.value?.assistantChat != true) return null
+        val id = UUID.randomUUID().toString()
+        val msg = AssistantChatWire.request(id, operation, text)?.toString() ?: return null
+        worker.execute {
+            // Chat requests are not persisted or retried. An OkHttp refusal means nothing entered its send queue.
+            val sent = _status.value == Status.Online && _me.value?.id == personId && socket?.send(msg) == true
+            if (!sent) _assistantChatReply.value = AssistantChatWire.localRefusal(id)
+        }
+        return id
+    }
+
+    // My day (see [Plans]). With a hub of `personal_plan` each person's own: the last `plan_list` kept on the phone
+    // for that person, and choices the hub has not confirmed queued on disk and sent after the next `plan_list`.
+
+    private val _capabilities = MutableStateFlow<TeamCapabilities?>(null)
+    /** What the paired hub said it can do; null with none paired or before its first welcome. */
+    val capabilities: StateFlow<TeamCapabilities?> = _capabilities
+    private val _personalPlans = MutableStateFlow<Map<String, String>>(emptyMap())
+    val personalPlans: StateFlow<Map<String, String>> = _personalPlans
+    private val planLock = Any()
+    private var planSnapshot: Map<String, String> = emptyMap()
+    private var planPending: Map<String, String?> = emptyMap()
+    /** The person whose snapshot [planSnapshot] is, once read from disk. */
+    private var planOwner: String? = null
+    private var planLoaded = false
+    /** `plan_list` has come on this line: queued choices may go. */
+    @Volatile private var planListed = false
+    @Volatile private var planSnapshotId = ""
+    /** plan_set requests on their way: request id to (task, day). */
+    private val planRequests = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String?>>()
+
+    private fun plansPrefs() = app.getSharedPreferences("plans", Context.MODE_PRIVATE)
+
+    /** No hub and nobody: the phone keeps its tasks by itself. */
+    fun standalone(): Boolean = ::app.isInitialized && !Hub.configured(app) && _me.value == null
+
+    /** A task this phone plans on itself: no hub, and not in a space kept from one. */
+    fun standalonePlan(task: Task): Boolean =
+        standalone() && _lists.value.none { it.id == task.listId && it.spaceId != null }
+
+    fun planMode(task: Task): PlanMode =
+        Plans.mode(::app.isInitialized && Hub.configured(app), standalonePlan(task), _capabilities.value)
+
+    fun plannerTask(task: Task, plans: Map<String, String> = _personalPlans.value): Task = when (planMode(task)) {
+        PlanMode.Local, PlanMode.Shared -> task
+        else -> TeamWire.plannerTask(task, plans, false)
+    }
+
+    /** Whether My day can take this task now (a viewer's shared plan would be dropped by the hub). */
+    fun canSetPlan(task: Task): Boolean = when (planMode(task)) {
+        PlanMode.Private -> true
+        PlanMode.Unavailable -> false
+        PlanMode.Local, PlanMode.Shared -> spaceOf(task)?.role != "viewer"
+    }
+
+    private fun readPlanChange(message: JSONObject) {
+        val taskId = message.optString("task_id")
+        if (taskId.isEmpty() || !message.has("day")) return
+        val day = message.optString("day").takeUnless { message.isNull("day") }
+        synchronized(planLock) {
+            planSnapshot = if (day == null) planSnapshot - taskId else planSnapshot + (taskId to day)
+        }
+        publishPlans()
+    }
+
+    /** Puts a task in My day ([day] today) or takes it out (null). False when it cannot be planned now. */
+    fun setPlan(task: Task, day: String?): Boolean {
+        when (planMode(task)) {
+            PlanMode.Local, PlanMode.Shared -> { change(task) { it.copy(planDay = day) }; return true }
+            PlanMode.Unavailable -> return false
+            PlanMode.Private -> Unit
+        }
+        synchronized(planLock) { planPending = planPending + (task.id to day) }
+        publishPlans()
+        if (planListed && _status.value == Status.Online) sendPlan(task.id, day)
+        return true
+    }
+
+    private fun sendPlan(taskId: String, day: String?) {
+        val id = UUID.randomUUID().toString()
+        planRequests[id] = taskId to day
+        send(JSONObject().put("t", "team").put("op", "plan_set").put("request_id", id).put("task_id", taskId)
+            .put("day", day ?: JSONObject.NULL))
+    }
+
+    private fun sendPendingPlans() {
+        val pending = synchronized(planLock) { planPending }
+        pending.forEach { (task, day) -> sendPlan(task, day) }
+    }
+
+    /** The welcome said what the hub can do: My day follows, and choices queued before it are settled. */
+    private fun welcomedCapabilities(now: TeamCapabilities) {
+        val before = _capabilities.value
+        _capabilities.value = now
+        planListed = false
+        planRequests.clear()
+        loadPlans()
+        when (Plans.queued(before, now)) {
+            Plans.Queued.SendAfterList -> planSnapshotId = teamRequest("plan_list")
+            Plans.Queued.ApplyShared -> {
+                val pending = synchronized(planLock) { planPending.also { planPending = emptyMap() } }
+                pending.forEach { (id, day) -> _tasks.value.firstOrNull { it.id == id }?.let { t -> change(t) { it.copy(planDay = day) } } }
+            }
+            Plans.Queued.Drop -> synchronized(planLock) { planPending = emptyMap() }
+        }
+        publishPlans()
+    }
+
+    /** The snapshot kept for the person now known (a person's plans are never shown to another). */
+    private fun loadPlans() {
+        if (!::app.isInitialized) return
+        val person = _me.value?.id
+        synchronized(planLock) {
+            if (planLoaded && person == planOwner) return
+            planLoaded = true
+            planOwner = person
+            val prefs = plansPrefs()
+            planSnapshot = person?.let { p ->
+                Plans.snapshotOf(prefs.getString("snapshot:$p", null)?.let { runCatching { JSONObject(it) }.getOrNull() })
+            }.orEmpty()
+            if (planPending.isEmpty()) {
+                planPending = Plans.pendingOf(prefs.getString("pending", null)?.let { runCatching { JSONObject(it) }.getOrNull() })
+            }
+        }
+    }
+
+    /** What My day shows, kept on disk for the next start and the widget. */
+    private fun publishPlans() {
+        val (snapshot, pending, owner) = synchronized(planLock) { Triple(planSnapshot, planPending, planOwner) }
+        _personalPlans.value = Plans.view(snapshot, pending)
+        if (!::app.isInitialized) return
+        plansPrefs().edit().apply {
+            if (owner != null) putString("snapshot:$owner", Plans.snapshotJson(snapshot).toString())
+            putString("pending", Plans.pendingJson(pending).toString())
+        }.apply()
+        runCatching { Widgets.refresh(app) }
+    }
+
+    /**
+     * This phone left its hub or was removed there: who it was there goes (the person, their spaces, plans and
+     * the hub's capabilities); the tasks and their unsent changes stay for that hub until cleared.
+     */
+    private fun dropIdentity() {
+        _me.value = null
+        me = null
+        reached = null
+        _spaces.value = emptyList()
+        _members.value = emptyList()
+        _comments.value = emptyMap()
+        _joins.value = emptyList()
+        _devices.value = emptyList()
+        _media.value = emptyMap()
+        _mixers.value = emptyMap()
+        _capabilities.value = null
+        planListed = false
+        planRequests.clear()
+        synchronized(planLock) {
+            planSnapshot = emptyMap()
+            planPending = emptyMap()
+            planOwner = null
+            planLoaded = true
+        }
+        _personalPlans.value = emptyMap()
+        if (::app.isInitialized) plansPrefs().edit().clear().apply()
+        keep()
+    }
+
+    /** Disconnected here (Devices): the hub is forgotten, and the phone goes on by itself. */
+    fun leave(context: Context) {
+        app = context.applicationContext
+        Hub.forget(app)
+        worker.execute {
+            dropIdentity()
+            if (_status.value != Status.Online) _status.value = Status.NoServer
+        }
+    }
+
+    /** How many changes kept from the previous hub would be lost by [clearPrevious]. */
+    fun unsentCount(): Int = pending() + synchronized(unsentLists) { unsentLists.size } +
+        synchronized(unsentListDeletes) { unsentListDeletes.size }
+
+    /** The tasks kept from a previous hub are cleared, with their unsent changes: any hub may be joined now. */
+    fun clearPrevious(context: Context) {
+        app = context.applicationContext
+        worker.execute {
+            if (Hub.configured(app)) return@execute
+            synchronized(unsent) { unsent.clear(); publishPendingTasks() }
+            synchronized(unsentLists) { unsentLists.clear() }
+            synchronized(unsentListDeletes) { unsentListDeletes.clear() }
+            waiting.clear()
+            _tasks.value = emptyList()
+            _lists.value = emptyList()
+            dropIdentity()
+            Hub.clearPrevious(app)
+        }
+    }
+
+    private val _teamReply = MutableStateFlow<JSONObject?>(null)
+    val teamReply: StateFlow<JSONObject?> = _teamReply
+    fun teamRequest(operation: String, fields: Map<String, String> = emptyMap()): String {
+        val id = UUID.randomUUID().toString()
+        val msg = JSONObject().put("t", "team").put("op", operation).put("request_id", id)
+        fields.forEach { (key, value) -> msg.put(key, value) }
+        send(msg)
+        return id
+    }
 
     private val _me = MutableStateFlow<Person?>(null)
     private val _spaces = MutableStateFlow<List<Space>>(emptyList())
@@ -908,6 +1257,7 @@ object Sync {
                 .put("spaces", JSONArray(_spaces.value.map(::spaceJson)))
                 .put("members", JSONArray(_members.value.map(::memberJson)))
                 .put("lists", JSONArray(_lists.value.map(::listJson)))
+                .put("team_capabilities", _capabilities.value?.json() ?: JSONObject.NULL)
                 .put("settings", JSONObject().put("focus_quiet", _shared.value.focusQuiet)
                     .put("battery_low", _shared.value.batteryLow).put("battery_full", _shared.value.batteryFull)
                     .put("look", _shared.value.look ?: JSONObject.NULL))
@@ -918,6 +1268,9 @@ object Sync {
                     unsent.map { (id, deletedMs) -> JSONObject().put("id", id).put("deleted_ms", deletedMs ?: JSONObject.NULL) }
                 }))
                 .put("unsent_lists", JSONArray(synchronized(unsentLists) { unsentLists.toList() }))
+                .put("unsent_list_deletes", JSONArray(synchronized(unsentListDeletes) {
+                    unsentListDeletes.map { (id, stamp) -> JSONObject().put("id", id).put("deleted_ms", stamp) }
+                }))
                 .put("moved", timerMovedAway)
                 .put("offset", offsetMs)
             if (timer != null) {
@@ -941,7 +1294,13 @@ object Sync {
             offsetMs = json.optLong("offset")
             _devices.value = devicesOf(json.getJSONArray("devices")).map { it.copy(online = false) }
             _tasks.value = tasksOf(json.getJSONArray("tasks"), emptyList())
-            readPeople(json)
+            // Who this phone was at a hub counts only while it is paired there.
+            if (Hub.configured(app)) {
+                readPeople(json)
+                _capabilities.value = json.optJSONObject("team_capabilities")?.let(TeamCapabilities::of)
+                loadPlans()
+                publishPlans()
+            }
             json.optJSONArray("lists")?.let { _lists.value = listsOf(it) }
             _shared.value = sharedOf(json.getJSONObject("settings"))
             val log = json.getJSONArray("focus_log")
@@ -951,12 +1310,21 @@ object Sync {
             json.optJSONArray("unsent_lists")?.let { ids ->
                 synchronized(unsentLists) { for (i in 0 until ids.length()) unsentLists += ids.getString(i) }
             }
+            json.optJSONArray("unsent_list_deletes")?.let { list ->
+                synchronized(unsentListDeletes) {
+                    for (i in 0 until list.length()) {
+                        val entry = list.getJSONObject(i)
+                        unsentListDeletes[entry.getString("id")] = entry.getLong("deleted_ms")
+                    }
+                }
+            }
             json.optJSONArray("unsent")?.let { list ->
                 synchronized(unsent) {
                     for (i in 0 until list.length()) {
                         val entry = list.getJSONObject(i)
                         unsent[entry.getString("id")] = if (entry.isNull("deleted_ms")) null else entry.getLong("deleted_ms")
                     }
+                    publishPendingTasks()
                 }
             }
         } catch (error: Exception) {

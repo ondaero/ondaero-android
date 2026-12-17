@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notification channels: renamed as the app's language changes -->
+    <string name="channel_shade">Ondaero in the shade</string>
+    <string name="channel_shade_about">Timer, music on other devices and quick actions</string>
+    <string name="channel_phase">Timer phase ends</string>
+    <string name="channel_phase_about">When a focus or a break ends</string>
+    <string name="channel_notes">Reminders and battery</string>
+    <string name="channel_notes_about">Task reminders and the battery of other devices</string>
+    <string name="channel_shared">From a computer</string>
+    <string name="channel_shared_about">Links, text and files sent from a computer</string>
+
+    <!-- The shade and the tiles -->
+    <string name="shade_other_device">another device</string>
+    <string name="shade_music_on">%1$s · on %2$s</string>
+    <string name="shade_no_devices">No other devices online</string>
+    <string name="tile_music_none">Not playing anywhere</string>
+    <string name="tile_music_on">on %1$s</string>
+
+    <!-- What a computer sends -->
+    <string name="from_computer">a computer</string>
+    <string name="asks_link_from">Link from “%1$s”</string>
+    <string name="asks_text_from">Text from “%1$s” is on the clipboard</string>
+
+    <!-- Sharing to a device -->
+    <string name="share_title">Send to a device</string>
+    <plurals name="share_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <string name="share_file">File</string>
+    <string name="share_link">Link</string>
+    <string name="share_text">Text</string>
+    <string name="share_no_devices">No other devices yet</string>
+    <string name="share_sending">Sending to “%1$s”…</string>
+    <string name="share_sent">Sent to “%1$s”</string>
+    <string name="share_failed">Couldn\'t send</string>
+    <string name="share_not_sent">Not sent to “%1$s”</string>
+    <string name="share_waits">It waits there in Downloads</string>
+    <string name="share_refused">The server didn\'t take it. Try again.</string>
+
+    <!-- Ondaero settings -->
+    <string name="look_title">Appearance</string>
+    <string name="look_about">Theme, colour, glass, size, animations</string>
+    <string name="set_all_devices">On all devices</string>
+    <string name="set_update">Update</string>
+    <string name="set_tiles">Quick Settings tiles</string>
+    <string name="set_tiles_about">The system asks whether to add the tile to the panel.</string>
+    <string name="set_tell">What to share</string>
+    <string name="feature_notes">Notifications</string>
+    <string name="feature_calls">Calls</string>
+    <string name="feature_battery">Battery</string>
+    <string name="feature_media">Music</string>
+    <string name="set_permissions">Permissions</string>
+    <string name="perm_notes">Notification access</string>
+    <string name="perm_phone">Calls, contacts, notifications</string>
+    <string name="perm_background">Work in the background without limits</string>
+    <string name="perm_granted">Granted</string>
+    <string name="perm_allow">Allow</string>
+    <string name="set_off">Turn off Ondaero</string>
+    <string name="set_off_about">The connection to the server and the shade stop</string>
+    <string name="shared_quiet">Quiet during focus</string>
+    <string name="shared_quiet_about">Do Not Disturb on the phone, no pop-ups on computers</string>
+    <string name="shared_quiet_allow">Let the phone turn on Do Not Disturb</string>
+    <string name="shared_battery_low">Tell me when the battery is below</string>
+    <string name="shared_battery_full">Tell me when the charge reaches</string>
+    <string name="shared_never">never</string>
+    <string name="shared_battery_note">The alert comes to your other devices.</string>
+    <string name="set_language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_en" translatable="false">English</string>
+    <string name="language_ru" translatable="false">Русский</string>
+    <string name="language_uk" translatable="false">Українська</string>
+
+    <!-- Appearance -->
+    <string name="look_theme">Theme</string>
+    <string name="look_colour">Colour</string>
+    <string name="look_wallpaper_note">The colour comes from the wallpaper (Android 12+)</string>
+    <string name="accent_wallpaper">Wallpaper</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_indigo">Indigo</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_pink">Pink</string>
+    <string name="accent_graphite">Graphite</string>
+    <string name="look_glass">Glass</string>
+    <string name="look_transparency">Transparency</string>
+    <string name="look_blur">Blur</string>
+    <string name="look_radius">Corner radius</string>
+    <string name="look_simple">Simpler effects</string>
+    <string name="look_simple_about">No blur: saves battery on slower phones</string>
+    <string name="look_size">Size and motion</string>
+    <string name="look_scale">Size of everything</string>
+    <string name="look_speed">Animation speed</string>
+    <string name="look_haptics">Haptic feedback</string>
+    <string name="look_shade">Shade and notifications</string>
+    <string name="look_notify_timer">Timer in the notification</string>
+    <string name="look_notify_music">Music in the notification</string>
+    <string name="look_phase_alerts">Alert when a timer phase ends</string>
+    <string name="look_actions">Quick actions in the shade</string>
+    <string name="look_actions_note">The notification fits three buttons: the first three turned on.</string>
+    <string name="look_reset">Reset to defaults</string>
+    <string name="action_timer">Timer: start and pause</string>
+    <string name="action_skip">Timer: next phase</string>
+    <string name="action_music">Music: play and pause</string>
+    <string name="action_next">Music: next track</string>
+    <string name="action_task">New task from the shade</string>
+
+    <!-- Overview and the Remote -->
+    <string name="home_playing">Now playing</string>
+    <string name="home_devices_empty">Devices appear once the phone connects to the server.</string>
+    <string name="remote_empty">Computers appear here once they connect to the server.</string>
+    <string name="remote_dnd">Do not disturb</string>
+    <string name="remote_lock">Lock</string>
+    <string name="calendar_untitled">Untitled</string>
+    <string name="calendar_allow">Tap to show calendar events here.</string>
+    <string name="calendar_none">No more events today</string>
+    <string name="presenter_note">Presentation: the volume buttons turn the slides back and forth while the Remote is open.</string>
+    <string name="mixer_asking">Asking the computer…</string>
+    <string name="mixer_none">No app is playing sound now</string>
+    <string name="power_sleep_title">Put %1$s to sleep?</string>
+    <string name="power_off_title">Shut down %1$s?</string>
+    <string name="power_sleep_text">The computer goes to sleep.</string>
+    <string name="power_off_text">Unsaved work may be lost.</string>
+    <string name="power_sleep">Sleep</string>
+    <string name="power_off">Shut down</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_installed">Ondaero %1$s</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_installing">Android will ask whether to install it</string>
+    <string name="update_failed">That didn\'t work. Try again.</string>
+    <string name="update_current">Installed now: %1$s</string>
+    <string name="update_unreachable">The server didn\'t answer</string>
+    <string name="update_latest">This is the latest version</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_allow">Allow installing</string>
+    <string name="update_install">Update</string>
+    <string name="update_check">Check</string>
+
+    <!-- Deleting -->
+    <string name="pl_delete_task">Delete task</string>
+    <string name="pl_list_actions">List actions</string>
+    <string name="pl_delete_list">Delete list…</string>
+    <string name="pl_delete_list_title">Delete “%1$s”?</string>
+    <string name="pl_delete_list_empty">The list has no tasks. This can\'t be undone.</string>
+    <plurals name="pl_delete_list_tasks">
+        <item quantity="one">%d task is deleted with it. This can\'t be undone.</item>
+        <item quantity="other">%d tasks are deleted with it. This can\'t be undone.</item>
+    </plurals>
+    <string name="pl_delete_list_confirm">Delete list</string>
+    <string name="pl_list_deleted">List deleted: %1$s</string>
+    <string name="pl_list_kept_default">Your default list can\'t be deleted. It is back with its tasks.</string>
+    <string name="pl_list_kept_forbidden">Only owners and editors of the space can delete this list. It is back.</string>
+    <string name="pl_list_kept_failed">The hub kept the list. Try again later.</string>
+    <string name="pl_clear_completed">Clear completed</string>
+    <plurals name="pl_cleared_snack">
+        <item quantity="one">%d completed task cleared</item>
+        <item quantity="other">%d completed tasks cleared</item>
+    </plurals>
+    <string name="pl_remove_subtask">Remove subtask “%1$s”</string>
+    <string name="pl_remove_tag">Remove tag #%1$s</string>
+    <string name="pl_remove_file">Remove file “%1$s”</string>
+    <string name="pl_remove_file_title">Remove “%1$s”?</string>
+    <string name="pl_remove_file_body">The file is removed from the task on all devices. This can\'t be undone.</string>
+    <string name="pl_delete_comment">Delete comment</string>
+    <string name="pl_delete_comment_title">Delete your comment?</string>
+    <string name="pl_delete_comment_body">It is removed for everyone in the space. This can\'t be undone.</string>
+</resources>

@@ -51,7 +51,7 @@ fun TransfersTitle(transfers: List<Transfers.Transfer>, modifier: Modifier = Mod
 
 @Composable
 fun TransfersCard(transfers: List<Transfers.Transfer>, modifier: Modifier = Modifier) {
-    GlassCard(modifier, padding = 8.dp) {
+    GlassCard(modifier, rows = true) {
         transfers.take(SHOWN).forEach { TransferRow(it) }
     }
 }
@@ -80,7 +80,7 @@ private fun TransferRow(transfer: Transfers.Transfer) {
         })
     }
     val openable = !out && transfer.state == State.Done && transfer.uri.isNotEmpty()
-    Column(Modifier.padding(horizontal = 8.dp)) {
+    Column {
         GlassRow(
             transfer.name,
             subtitle,
@@ -111,7 +111,7 @@ private fun TransferRow(transfer: Transfers.Transfer) {
             val shown by animateFloatAsState(transfer.fraction, label = "transfer")
             LinearProgressIndicator(
                 progress = { shown },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                modifier = Modifier.rowInset().fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                 color = color,
                 trackColor = palette.secondary.copy(alpha = 0.25f),
                 drawStopIndicator = {},

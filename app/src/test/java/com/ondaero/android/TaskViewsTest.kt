@@ -2,6 +2,7 @@
 package com.ondaero.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +10,18 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 class TaskViewsTest {
+
+    @Test fun emptyScheduleStillShowsAnchorWhenMovingWithinTheSameMonth() {
+        val today = LocalDate.of(2026, 12, 1)
+        val selected = today.plusDays(7)
+        val following = selected.plusDays(7)
+        assertTrue(TaskViews.showScheduleDay(selected, selected, today, hasItems = false))
+        assertTrue(TaskViews.showScheduleDay(following, following, today, hasItems = false))
+        assertFalse(TaskViews.showScheduleDay(following, selected, today, hasItems = false))
+        assertTrue(TaskViews.showScheduleDay(today, selected, today, hasItems = false))
+        assertTrue(TaskViews.showScheduleDay(following, selected, today, hasItems = true))
+    }
+
     private val today = LocalDate.of(2026, 12, 17)
     private val lists = listOf(
         Sync.TaskList("tasks", "Tasks", 0, true, 0),

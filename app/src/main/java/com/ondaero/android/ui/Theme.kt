@@ -100,7 +100,7 @@ private fun paletteOf(scheme: ColorScheme, dark: Boolean, transparency: Float): 
             ground = Color(0xFF050507),
             glows = listOf(accent.copy(alpha = 0.55f), scheme.tertiary.copy(alpha = 0.40f),
                 scheme.secondary.copy(alpha = 0.30f)),
-            danger = Color(0xFFFF453A), good = Color(0xFF30D158),
+            danger = scheme.error, good = Color(0xFF30D158),
         )
     } else {
         Palette(
@@ -110,7 +110,7 @@ private fun paletteOf(scheme: ColorScheme, dark: Boolean, transparency: Float): 
             ground = Color(0xFFF2F2F7),
             glows = listOf(accent.copy(alpha = 0.35f), scheme.tertiary.copy(alpha = 0.28f),
                 scheme.secondary.copy(alpha = 0.22f)),
-            danger = Color(0xFFFF3B30), good = Color(0xFF34C759),
+            danger = scheme.error, good = Color(0xFF34C759),
         )
     }
 }

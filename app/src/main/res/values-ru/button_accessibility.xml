@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pl_a11y_no_lists">Доступных списков пока нет</string>
+    <string name="pl_a11y_open_app_notifications">Открыть настройки уведомлений приложения</string>
+    <string name="pl_a11y_open_exact_alarms">Открыть настройки точных будильников</string>
+    <string name="pl_a11y_enable_notifications_for_test">Разрешите уведомления, чтобы отправить тест</string>
+    <string name="pl_a11y_test_submitted">Тест передан Android. Проверьте уведомления.</string>
+    <string name="pl_a11y_test_failed">Не удалось передать тестовое уведомление.</string>
+</resources>

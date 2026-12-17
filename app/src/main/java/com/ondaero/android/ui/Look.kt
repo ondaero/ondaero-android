@@ -4,32 +4,36 @@ package com.ondaero.android.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import androidx.annotation.StringRes
+import com.ondaero.android.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class ThemeMode(val label: String) { Auto("Авто"), Light("Светлая"), Dark("Тёмная") }
+enum class ThemeMode(@StringRes val label: Int) {
+    Auto(R.string.pl_theme_system), Light(R.string.pl_theme_light), Dark(R.string.pl_theme_dark)
+}
 
 /** The accent: the wallpaper's (Android 12+), or one of Isle's own. */
-enum class Accent(val label: String, val argb: Long) {
-    Wallpaper("Обои", 0xFF0A84FF),
-    Blue("Синий", 0xFF0A84FF),
-    Green("Зелёный", 0xFF30D158),
-    Indigo("Индиго", 0xFF5E5CE6),
-    Orange("Оранжевый", 0xFFFF9F0A),
-    Pink("Розовый", 0xFFFF375F),
-    Graphite("Графит", 0xFF8E8E93),
+enum class Accent(@StringRes val label: Int, val argb: Long) {
+    Wallpaper(R.string.accent_wallpaper, 0xFF0A84FF),
+    Blue(R.string.accent_blue, 0xFF0A84FF),
+    Green(R.string.accent_green, 0xFF30D158),
+    Indigo(R.string.accent_indigo, 0xFF5E5CE6),
+    Orange(R.string.accent_orange, 0xFFFF9F0A),
+    Pink(R.string.accent_pink, 0xFFFF375F),
+    Graphite(R.string.accent_graphite, 0xFF8E8E93),
 }
 
 /** What the notification, the tiles and the long-press menu offer. */
-enum class QuickAction(val key: String, val label: String) {
-    Timer("timer", "Таймер: старт и пауза"),
-    Skip("skip", "Таймер: следующая фаза"),
-    Music("music", "Музыка: пауза и воспроизведение"),
-    Next("next", "Музыка: следующий трек"),
-    Task("task", "Новая задача из шторки"),
+enum class QuickAction(val key: String, @StringRes val label: Int) {
+    Timer("timer", R.string.action_timer),
+    Skip("skip", R.string.action_skip),
+    Music("music", R.string.action_music),
+    Next("next", R.string.action_next),
+    Task("task", R.string.action_task),
 }
 
-/** How Ondaero looks and behaves, each part the person's to set (Настройки → Внешний вид). */
+/** How Ondaero looks and behaves, each part the person's to set (Settings → Appearance). */
 data class Look(
     val theme: ThemeMode = ThemeMode.Auto,
     val accent: Accent = Accent.Wallpaper,

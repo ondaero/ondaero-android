@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assistant_chat_local_refused">Устройство не смогло отправить запрос. Проверь соединение и попробуй снова.</string>
+    <string name="assistant_chat_send_uncertain">Хаб мог получить сообщение. Перед повтором обнови историю или измени текст.</string>
+    <string name="assistant_chat_refresh_history">Обновить историю</string>
+</resources>

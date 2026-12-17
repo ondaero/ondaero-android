@@ -35,7 +35,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,7 +78,7 @@ fun focusWeek(log: List<Sync.Focus>, offsetMs: Long, zone: ZoneId, today: LocalD
     }
 
 /** Minutes in words, by the units' patterns ("%1$d min", "%1$d h", "%1$d h %2$d min"). */
-fun minutesWords(minutes: Int, min: String = "%1\$d мин", hours: String = "%1\$d ч", both: String = "%1\$d ч %2\$d мин") =
+fun minutesWords(minutes: Int, min: String, hours: String, both: String) =
     when {
         minutes < 60 -> min.format(minutes)
         minutes % 60 == 0 -> hours.format(minutes / 60)
@@ -130,6 +129,7 @@ fun FocusCard(modifier: Modifier) {
 data class Event(val title: String, val begin: Long, val end: Long, val allDay: Boolean)
 
 private fun today(context: Context): List<Event> {
+    val untitled = context.getString(R.string.calendar_untitled)
     val start = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
@@ -145,7 +145,7 @@ private fun today(context: Context): List<Event> {
         "${CalendarContract.Instances.VISIBLE} = 1", null, "${CalendarContract.Instances.BEGIN} ASC",
     )?.use { cursor ->
         while (cursor.moveToNext()) {
-            events += Event(cursor.getString(0) ?: "Без названия", cursor.getLong(1), cursor.getLong(2),
+            events += Event(cursor.getString(0) ?: untitled, cursor.getLong(1), cursor.getLong(2),
                 cursor.getInt(3) == 1)
         }
     }
@@ -170,15 +170,15 @@ fun CalendarCard(modifier: Modifier) {
     }
     GlassCard(modifier, onClick = if (allowed) null else ({ ask.launch(Manifest.permission.READ_CALENDAR) })) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.CalendarMonth, Color(0xFFFF453A))
+            IconTile(Icons.Rounded.CalendarMonth, palette.accent)
             Spacer(Modifier.width(12.dp))
-            Text("Сегодня", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.pl_today), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
         when {
-            !allowed -> Text("Нажмите, чтобы показывать здесь события календаря.", color = palette.secondary)
+            !allowed -> Text(stringResource(R.string.calendar_allow), color = palette.secondary)
             events == null -> Text("…", color = palette.secondary)
-            events!!.isEmpty() -> Text("Событий больше нет", color = palette.secondary)
+            events!!.isEmpty() -> Text(stringResource(R.string.calendar_none), color = palette.secondary)
             else -> events!!.forEach { event ->
                 Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(3.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
@@ -187,7 +187,7 @@ fun CalendarCard(modifier: Modifier) {
                         Text(event.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                         val format = DateFormat.getTimeFormat(context)
-                        Text(if (event.allDay) "весь день" else
+                        Text(if (event.allDay) stringResource(R.string.pl_cal_all_day) else
                             "${format.format(event.begin)} – ${format.format(event.end)}",
                             style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
                     }
@@ -226,7 +226,7 @@ fun RemoteExtras(computer: Sync.Device) {
         GlassButton(null, Icons.Rounded.PowerSettingsNew, danger = true) { power = "shutdown" }
     }
     if (presenting == computer.id) {
-        Text("Презентация: кнопки громкости листают слайды вперёд и назад, пока открыт «Пульт».",
+        Text(stringResource(R.string.presenter_note),
             style = MaterialTheme.typography.bodyMedium, color = palette.secondary, modifier = Modifier.padding(top = 8.dp))
     }
     if (mixer) {
@@ -240,8 +240,8 @@ fun RemoteExtras(computer: Sync.Device) {
         val apps = mixers[computer.id]
         Column(Modifier.padding(top = 8.dp)) {
             when {
-                apps == null -> Text("Спрашиваю компьютер…", color = palette.secondary)
-                apps.isEmpty() -> Text("Звук сейчас ни у одного приложения", color = palette.secondary)
+                apps == null -> Text(stringResource(R.string.mixer_asking), color = palette.secondary)
+                apps.isEmpty() -> Text(stringResource(R.string.mixer_none), color = palette.secondary)
                 else -> apps.forEach { app -> MixerRow(app) { level, muted ->
                     if (muted != null) send("mixer", mapOf("action" to "mute", "id" to app.id, "muted" to muted))
                     else send("mixer", mapOf("action" to "set", "id" to app.id, "level" to level))
@@ -252,15 +252,15 @@ fun RemoteExtras(computer: Sync.Device) {
     power?.let { action ->
         AlertDialog(
             onDismissRequest = { power = null },
-            title = { Text(if (action == "sleep") "Усыпить ${computer.name}?" else "Выключить ${computer.name}?") },
-            text = { Text(if (action == "sleep") "Компьютер уйдёт в сон." else "Несохранённая работа может пропасть.") },
+            title = { Text(stringResource(if (action == "sleep") R.string.power_sleep_title else R.string.power_off_title, computer.name)) },
+            text = { Text(stringResource(if (action == "sleep") R.string.power_sleep_text else R.string.power_off_text)) },
             confirmButton = {
                 TextButton({
                     power = null
                     send("power", mapOf("action" to action))
-                }) { Text(if (action == "sleep") "Усыпить" else "Выключить", color = if (action == "sleep") palette.accent else palette.danger) }
+                }) { Text(stringResource(if (action == "sleep") R.string.power_sleep else R.string.power_off), color = if (action == "sleep") palette.accent else palette.danger) }
             },
-            dismissButton = { TextButton({ power = null }) { Text("Отмена") } },
+            dismissButton = { TextButton({ power = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -283,8 +283,6 @@ private fun MixerRow(app: Sync.Sound, change: (Int, Boolean?) -> Unit) {
                 level, { level = it; moving = true },
                 valueRange = 0f..100f,
                 onValueChangeFinished = { moving = false; change(level.toInt(), null) },
-                colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent,
-                    inactiveTrackColor = palette.text.copy(alpha = 0.12f)),
                 modifier = Modifier.height(28.dp),
             )
         }
@@ -315,31 +313,31 @@ fun UpdateCard(modifier: Modifier = Modifier) {
         onPauseOrDispose { }
     }
     val installed = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-    GlassCard(modifier) {
+    GlassCard(modifier, rows = true) {
         GlassRow(
-            available?.let { "Доступна версия ${it.name}" } ?: "Ondaero $installed",
+            available?.let { stringResource(R.string.update_available, it.name) } ?: stringResource(R.string.update_installed, installed.orEmpty()),
             when (step) {
-                Updates.Step.Downloading -> "Скачиваю…"
-                Updates.Step.Installing -> "Android спросит, установить ли"
-                Updates.Step.Failed -> "Не получилось — попробуйте ещё раз"
+                Updates.Step.Downloading -> stringResource(R.string.update_downloading)
+                Updates.Step.Installing -> stringResource(R.string.update_installing)
+                Updates.Step.Failed -> stringResource(R.string.update_failed)
                 Updates.Step.Idle -> when {
-                    available != null -> "Сейчас стоит $installed"
-                    unreachable -> "Сервер не ответил"
-                    looked -> "Это последняя версия"
-                    else -> "Проверяю…"
+                    available != null -> stringResource(R.string.update_current, installed.orEmpty())
+                    unreachable -> stringResource(R.string.update_unreachable)
+                    looked -> stringResource(R.string.update_latest)
+                    else -> stringResource(R.string.update_checking)
                 }
             },
             leading = { IconTile(Icons.Rounded.SystemUpdate, if (available != null) palette.good else palette.secondary) },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.rowInset()) {
             if (available != null && !allowed) {
-                GlassButton("Разрешить установку", prominent = true) { Updates.allow(context) }
+                GlassButton(stringResource(R.string.update_allow), prominent = true) { Updates.allow(context) }
             } else if (available != null) {
-                GlassButton("Обновить", prominent = true, feel = Feel.Confirm) {
+                GlassButton(stringResource(R.string.update_install), prominent = true, feel = Feel.Confirm) {
                     scope.launch { Updates.install(context) }
                 }
             } else {
-                GlassButton("Проверить") {
+                GlassButton(stringResource(R.string.update_check)) {
                     scope.launch {
                         unreachable = !Updates.look(context)
                         looked = true

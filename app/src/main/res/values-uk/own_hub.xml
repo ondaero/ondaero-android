@@ -1,0 +1,23 @@
+<resources>
+    <string name="own_hub_connect">Підключити свій Hub</string>
+    <string name="own_hub_offline">Продовжити без сервера</string>
+    <string name="own_hub_intro">Плануй завдання на телефоні або підключи свій Hub для синхронізації.</string>
+    <string name="own_hub_explain">Введи адресу Hub і код сполучення від власника. Перед підтвердженням звір код на обох пристроях.</string>
+    <string name="own_hub_address">Адреса Hub або HTTPS-посилання</string>
+    <string name="own_hub_address_hint">Укажи HTTPS-посилання без шляху або адресу з портом. HTTP без шифрування не підтримується.</string>
+    <string name="own_hub_pin_optional">Відбиток TLS (необов’язково)</string>
+    <string name="own_hub_same_identity">Тут можна оновити адреси лише поточного Hub. Перемикання на інший Hub поки недоступне.</string>
+    <string name="own_hub_kept_old">Не вдалося підтвердити той самий Hub і твій доступ. Старі адреси збережено.</string>
+    <string name="own_hub_checking">Перевіряємо адреси…</string>
+    <string name="own_hub_check_save">Перевірити й зберегти</string>
+    <string name="own_hub_retained">На телефоні залишилися завдання попереднього Hub. Його можна підключити знову; щоб підключити інший Hub, спершу видали їх.</string>
+    <string name="own_hub_clear_previous">Видалити завдання попереднього Hub</string>
+    <string name="own_hub_clear_body">Завдання, списки та зміни попереднього Hub буде видалено з телефона. На тому Hub вони залишаться.</string>
+    <string name="own_hub_clear_confirm">Видалити</string>
+    <plurals name="own_hub_clear_unsent">
+        <item quantity="one">%d зміна ще не дійшла до Hub і буде втрачена.</item>
+        <item quantity="few">%d зміни ще не дійшли до Hub і будуть втрачені.</item>
+        <item quantity="many">%d змін ще не дійшли до Hub і будуть втрачені.</item>
+        <item quantity="other">%d зміни ще не дійшли до Hub і будуть втрачені.</item>
+    </plurals>
+</resources>

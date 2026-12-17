@@ -42,24 +42,24 @@ object Shade {
     fun channels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Ondaero в шторке", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Таймер, музыка на других устройствах и быстрые действия"
+            NotificationChannel(CHANNEL, context.getString(R.string.channel_shade), NotificationManager.IMPORTANCE_LOW).apply {
+                description = context.getString(R.string.channel_shade_about)
                 setShowBadge(false)
             }
         )
         manager.createNotificationChannel(
-            NotificationChannel(PHASE_CHANNEL, "Конец фазы таймера", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Когда кончается фокус или перерыв"
+            NotificationChannel(PHASE_CHANNEL, context.getString(R.string.channel_phase), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = context.getString(R.string.channel_phase_about)
             }
         )
         manager.createNotificationChannel(
-            NotificationChannel(NOTE_CHANNEL, "Напоминания и батарея", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Напоминания задач и батарея других устройств"
+            NotificationChannel(NOTE_CHANNEL, context.getString(R.string.channel_notes), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = context.getString(R.string.channel_notes_about)
             }
         )
         manager.createNotificationChannel(
-            NotificationChannel(SHARE_CHANNEL, "С компьютера", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Ссылки, текст и файлы, отправленные с компьютера"
+            NotificationChannel(SHARE_CHANNEL, context.getString(R.string.channel_shared), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = context.getString(R.string.channel_shared_about)
             }
         )
         manager.createNotificationChannel(
@@ -104,19 +104,20 @@ object Shade {
     private fun joinTag(id: String) = "join:$id"
 
     /** The song another device plays, the one told last: (device id, its name, the song). */
-    fun remoteSong(): Triple<String, String, Sync.Media>? {
+    fun remoteSong(context: Context? = null): Triple<String, String, Sync.Media>? {
+        val other = context?.getString(R.string.shade_other_device).orEmpty()
         val names = Sync.devices.value.associate { it.id to it.name }
         return Sync.media.value.entries
             .filter { it.key != Sync.me }
             .maxByOrNull { (if (it.value.playing) 1L shl 50 else 0L) + it.value.atMs }
-            ?.let { Triple(it.key, names[it.key] ?: "другом устройстве", it.value) }
+            ?.let { Triple(it.key, names[it.key] ?: other, it.value) }
     }
 
     /** The ongoing notification, as things stand. */
     fun ongoing(context: Context, status: Sync.Status): Notification {
         val look = LookStore.load(context)
         val timer = Sync.timer.value?.takeIf { look.notifyTimer && it.phase != "idle" }
-        val song = remoteSong()?.takeIf { look.notifyMusic }
+        val song = remoteSong(context)?.takeIf { look.notifyMusic }
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -150,9 +151,9 @@ object Shade {
                 builder.setContentText(music ?: context.getString(R.string.shade_timer_shared))
             }
             music != null -> builder.setContentTitle(song.third.title)
-                .setContentText("${song.third.artist.ifEmpty { song.third.app }} · на ${song.second}")
+                .setContentText(context.getString(R.string.shade_music_on, song.third.artist.ifEmpty { song.third.app }, song.second))
             else -> builder.setContentTitle(statusWords(context, status))
-                .setContentText(devicesWords())
+                .setContentText(devicesWords(context))
         }
         if (timer?.running == true && timer.endsAtMs != null) {
             // A Live Update (Android 16+): the countdown as a chip in the status bar and on the lock screen. Only while
@@ -209,14 +210,14 @@ object Shade {
             }
             QuickAction.Music -> song?.let {
                 Notification.Action.Builder(icon(if (it.playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    if (it.playing) "Пауза ♪" else "Играть ♪", pending(ACTION_MUSIC, 12)).build()
+                    context.getString(if (it.playing) R.string.shade_music_pause else R.string.shade_music_play), pending(ACTION_MUSIC, 12)).build()
             }
             QuickAction.Next -> song?.let {
-                Notification.Action.Builder(icon(R.drawable.ic_skip), "Следующий", pending(ACTION_NEXT, 13)).build()
+                Notification.Action.Builder(icon(R.drawable.ic_skip), context.getString(R.string.shade_music_next), pending(ACTION_NEXT, 13)).build()
             }
-            QuickAction.Task -> Notification.Action.Builder(icon(R.drawable.ic_add), "Задача",
+            QuickAction.Task -> Notification.Action.Builder(icon(R.drawable.ic_add), context.getString(R.string.shade_task),
                 pending(ACTION_TASK, 14, mutable = true))
-                .addRemoteInput(RemoteInput.Builder(TASK_KEY).setLabel("Новая задача").build())
+                .addRemoteInput(RemoteInput.Builder(TASK_KEY).setLabel(context.getString(R.string.shade_task_new)).build())
                 .setAllowGeneratedReplies(false)
                 .build()
         }
@@ -302,9 +303,9 @@ object Shade {
         }
     )
 
-    private fun devicesWords(): String {
+    private fun devicesWords(context: Context): String {
         val online = Sync.devices.value.filter { it.online && it.id != Sync.me }.map { it.name }
-        return if (online.isEmpty()) "Других устройств в сети нет" else online.joinToString(" · ")
+        return if (online.isEmpty()) context.getString(R.string.shade_no_devices) else online.joinToString(" · ")
     }
 
     /** What a quick action asks, wherever it was pressed (the notification, a tile). */
@@ -346,8 +347,8 @@ object Tiles {
     fun offer(context: Context, timer: Boolean) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
         val bar = context.getSystemService(android.app.StatusBarManager::class.java)
-        val (tile, label, icon) = if (timer) Triple(TimerTile::class.java, "Таймер", R.drawable.ic_timer)
-        else Triple(MusicTile::class.java, "Музыка", R.drawable.ic_music)
+        val (tile, label, icon) = if (timer) Triple(TimerTile::class.java, context.getString(R.string.tile_timer), R.drawable.ic_timer)
+        else Triple(MusicTile::class.java, context.getString(R.string.tile_music), R.drawable.ic_music)
         bar.requestAddTileService(ComponentName(context, tile), label, Icon.createWithResource(context, icon),
             context.mainExecutor) { }
     }
@@ -365,6 +366,8 @@ object Tiles {
 
 /** The shared timer: start and pause from the panel; when it ends, by the clock. */
 class TimerTile : TileService() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Language.wrap(newBase))
+
     override fun onStartListening() {
         val tile = qsTile ?: return
         val timer = Sync.timer.value
@@ -402,17 +405,19 @@ class TimerTile : TileService() {
 
 /** What plays on another device: play and pause from the panel. */
 class MusicTile : TileService() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Language.wrap(newBase))
+
     override fun onStartListening() {
         val tile = qsTile ?: return
-        val song = Shade.remoteSong()
+        val song = Shade.remoteSong(this)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_music)
         if (song == null) {
-            tile.label = "Музыка"
-            tile.subtitle = "Нигде не играет"
+            tile.label = getString(R.string.tile_music)
+            tile.subtitle = getString(R.string.tile_music_none)
             tile.state = Tile.STATE_UNAVAILABLE
         } else {
             tile.label = song.third.title
-            tile.subtitle = "на ${song.second}"
+            tile.subtitle = getString(R.string.tile_music_on, song.second)
             tile.state = if (song.third.playing) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         }
         tile.updateTile()

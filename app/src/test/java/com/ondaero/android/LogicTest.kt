@@ -88,9 +88,9 @@ class WordsTest {
         val log = listOf(Sync.Focus(at(16, 10, 0), 25), Sync.Focus(at(16, 11, 0), 25), Sync.Focus(at(14, 9, 0), 50))
         val week = focusWeek(log, 0, zone, today)
         assertEquals(listOf(0, 0, 0, 0, 50, 0, 50), week)
-        assertEquals("50 мин", minutesWords(50))
-        assertEquals("1 ч 40 мин", minutesWords(100))
-        assertEquals("2 ч", minutesWords(120))
+        assertEquals("50 мин", minutesWords(50, "%1\$d мин", "%1\$d ч", "%1\$d ч %2\$d мин"))
+        assertEquals("1 ч 40 мин", minutesWords(100, "%1\$d мин", "%1\$d ч", "%1\$d ч %2\$d мин"))
+        assertEquals("2 ч", minutesWords(120, "%1\$d мин", "%1\$d ч", "%1\$d ч %2\$d мин"))
     }
 
     @Test

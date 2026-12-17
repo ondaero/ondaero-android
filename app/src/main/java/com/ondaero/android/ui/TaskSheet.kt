@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Event
@@ -61,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskFields
+import com.ondaero.android.TaskGestures
 import com.ondaero.android.TaskPrefs
 import com.ondaero.android.TaskViews
 import kotlinx.coroutines.launch
@@ -124,20 +127,30 @@ fun TaskSheet(
     val words = rememberWords()
     val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
     val today = LocalDate.now()
-    val original = remember(task.id) { draftOf(task, today) }
+    val plans by Sync.personalPlans.collectAsStateWithLifecycle()
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    val person by Sync.person.collectAsStateWithLifecycle()
+    val plannedDay = Sync.plannerTask(task, plans).planDay
+    val original = remember(task.id) { draftOf(task.copy(planDay = plannedDay), today) }
     var draft by remember(task.id) { mutableStateOf(original) }
     // A tag or subtask typed and not yet entered: Save takes it too.
     var tagText by remember(task.id) { mutableStateOf("") }
     var subtaskText by remember(task.id) { mutableStateOf("") }
     var asking by rememberSaveable { mutableStateOf(false) }
     var titleMissing by remember { mutableStateOf(false) }
+    var planUnavailable by remember(task.id) { mutableStateOf(false) }
+    // Set once Save, Discard or Cancel has decided: the sheet then hides without asking again or saving twice.
+    var finishing by remember(task.id) { mutableStateOf(false) }
     // A space this person only views: the task is shown, nothing in it changes (the hub would drop it anyway).
-    val viewOnly = Sync.spaceOf(task)?.role == "viewer"
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
+    val viewOnly = spaces.any { it.id == Sync.spaceOf(task)?.id && it.role == "viewer" }
+    val canPlan = remember(task, capabilities, person, spaces) { Sync.canSetPlan(task) }
     val dirty = !viewOnly && (draft != original || tagText.isNotBlank() || subtaskText.isNotBlank())
+    val currentDirty by rememberUpdatedState(dirty)
     val sheet = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         confirmValueChange = { value ->
-            if (value == SheetValue.Hidden && dirty) {
+            if (value == SheetValue.Hidden && TaskGestures.needsDismissDecision(currentDirty, finishing)) {
                 asking = true
                 false
             } else true
@@ -147,7 +160,24 @@ fun TaskSheet(
     val ime = WindowInsets.isImeVisible
     LaunchedEffect(ime) { if (ime) sheet.expand() }
 
-    fun save() {
+    fun finish() {
+        if (finishing) return
+        finishing = true
+        asking = false
+        scope.launch { sheet.hide(); close() }
+    }
+
+    fun cancel() {
+        if (finishing) return
+        if (TaskGestures.needsDismissDecision(currentDirty, finishing)) asking = true else finish()
+    }
+
+    fun save(thenComplete: Boolean = false) {
+        if (finishing || viewOnly) return
+        if (draft.myDay != original.myDay && !canPlan) {
+            planUnavailable = true
+            return
+        }
         if (draft.title.isBlank()) {
             titleMissing = true
             return
@@ -159,24 +189,21 @@ fun TaskSheet(
                 remindAtMs = d.remindAtMs?.plus(Sync.offsetMs),
                 remindRepeat = d.remindRepeat.takeIf { d.remindAtMs != null },
                 pinned = d.pinned, tags = d.tags, subtasks = d.subtasks, assigneeIds = d.assigneeIds,
-                planDay = when {
-                    d.myDay == original.myDay -> it.planDay
-                    d.myDay -> today.toString()
-                    else -> null
-                },
-            )
+             )
         }
-        scope.launch { sheet.hide() }.invokeOnCompletion { close() }
+        if (d.myDay != original.myDay) Sync.setPlan(task, today.toString().takeIf { d.myDay })
+        if (thenComplete) completed(task.copy(title = d.title))
+        finish()
     }
 
     ModalBottomSheet(
-        onDismissRequest = { if (dirty) asking = true else close() },
+        onDismissRequest = ::cancel,
         sheetState = sheet,
     ) {
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
             // Cancel and Save stay at the top, above whatever the keyboard covers.
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ if (dirty) asking = true else close() }) { Text(stringResource(R.string.pl_cancel)) }
+                TextButton(::cancel) { Text(stringResource(R.string.pl_cancel)) }
                 Spacer(Modifier.weight(1f))
                 if (viewOnly) {
                     Text(stringResource(R.string.pl_view_only), color = palette.secondary, style = MaterialTheme.typography.labelLarge)
@@ -185,7 +212,7 @@ fun TaskSheet(
                     Icon(Icons.Rounded.PushPin, stringResource(if (draft.pinned) R.string.pl_unpin else R.string.pl_pin),
                         tint = if (draft.pinned) palette.accent else palette.secondary)
                 }
-                    Button(::save) { Text(stringResource(R.string.pl_save)) }
+                    Button({ save() }, enabled = !finishing) { Text(stringResource(R.string.pl_save)) }
                 }
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -196,6 +223,7 @@ fun TaskSheet(
                 androidx.compose.foundation.text.BasicTextField(
                     draft.title, { draft = draft.copy(title = it); if (it.isNotBlank()) titleMissing = false },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    readOnly = viewOnly,
                     textStyle = MaterialTheme.typography.headlineMedium.copy(color = palette.text),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -209,14 +237,28 @@ fun TaskSheet(
                     style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(10.dp))
                 // The two things done most with an open task, as two large buttons under the thumb's reach.
-                if (!viewOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton(stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),
-                        Icons.Rounded.CheckCircle, Modifier.weight(1f)) {
-                        completed(task)
-                        close()
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!viewOnly) {
+                        GlassButton(stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),
+                            Icons.Rounded.CheckCircle, Modifier.weight(1f)) { save(thenComplete = true) }
                     }
-                    GlassButton(stringResource(R.string.pl_my_day), Icons.Rounded.WbSunny, Modifier.weight(1f),
-                        prominent = draft.myDay) { draft = draft.copy(myDay = !draft.myDay) }
+                    if (canPlan) {
+                        val selected = if (viewOnly) plannedDay == today.toString() else draft.myDay
+                        GlassButton(stringResource(R.string.pl_my_day), Icons.Rounded.WbSunny, Modifier.weight(1f),
+                            prominent = selected) {
+                            planUnavailable = false
+                            if (viewOnly) Sync.setPlan(task, today.toString().takeUnless { selected })
+                            else draft = draft.copy(myDay = !selected)
+                        }
+                    } else {
+                        TextButton({}, enabled = false, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.pl_my_day))
+                        }
+                    }
+                }
+                if (!canPlan || planUnavailable) {
+                    Text(stringResource(R.string.pl_private_plan_unavailable), color = palette.secondary,
+                        style = MaterialTheme.typography.labelMedium)
                 }
                 Spacer(Modifier.height(10.dp))
                 Box {
@@ -244,10 +286,11 @@ fun TaskSheet(
                 FilesBlock(task)
                 CommentsBlock(task)
                 Spacer(Modifier.height(12.dp))
-                if (!viewOnly) TextButton({
-                    deleted(task)
-                    close()
-                }) { Text(stringResource(R.string.pl_delete), color = palette.danger) }
+                // Deleted at once and the sheet closes; Undo shows over the list for a few seconds.
+                if (!viewOnly) GlassButton(stringResource(R.string.pl_delete_task), Icons.Rounded.DeleteOutline, Modifier.fillMaxWidth(),
+                    danger = true, feel = Feel.Reject) {
+                    if (!finishing) { deleted(task); finish() }
+                }
                 Spacer(Modifier.height(24.dp))
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
@@ -263,7 +306,7 @@ fun TaskSheet(
             },
             dismissButton = {
                 Row {
-                    TextButton({ asking = false; close() }) { Text(stringResource(R.string.pl_discard), color = palette.danger) }
+                    TextButton(::finish) { Text(stringResource(R.string.pl_discard), color = palette.danger) }
                     TextButton({ asking = false }) { Text(stringResource(R.string.pl_keep_editing)) }
                 }
             },

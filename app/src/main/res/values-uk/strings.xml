@@ -26,10 +26,8 @@
     <string name="connect_searching">Шукаю…</string>
     <string name="connect_none_found">Нічого не знайдено. Перевірте, що телефон у тій самій мережі Wi-Fi, що й комп’ютер.</string>
     <string name="connect_manual">Ввести адресу вручну</string>
-    <string name="connect_address_label">Адреса сервера</string>
     <string name="connect_code_label">Код із комп’ютера</string>
     <string name="connect_join">Підключити</string>
-    <string name="connect_later">Не зараз</string>
     <string name="connect_checking">Підключаю…</string>
     <string name="connect_confirm_title">Підтвердьте на комп’ютері</string>
     <string name="connect_confirm_text">Переконайтеся, що комп’ютер показує те саме число, і натисніть там «Дозволити».</string>
@@ -40,6 +38,7 @@
     <string name="connect_problem_denied">Підключення відхилили на іншому пристрої.</string>
     <string name="connect_problem_expired">Ніхто не підтвердив вчасно. Спробуйте ще раз.</string>
     <string name="connect_problem_not_same">Це не той сервер, що в коді. Відскануйте код ще раз.</string>
+    <string name="connect_problem_other_hub">Цей код від іншого Hub. Спершу видали завдання попереднього Hub або відскануй код того самого Hub.</string>
     <string name="devices_title">Пристрої</string>
     <string name="devices_this">Цей телефон</string>
     <string name="devices_online">На зв’язку</string>
@@ -55,7 +54,8 @@
     <string name="devices_failed">Не вийшло. Перевірте підключення і спробуйте ще раз.</string>
     <string name="devices_member_note">Додавати й видаляти пристрої може лише пристрій власника.</string>
     <string name="devices_hub_addresses">Адреси сервера</string>
-    <string name="devices_hub_addresses_hint">По одній у рядку. Потрібні лише для VPN або поза домом.</string>
+    <string name="devices_addresses_invalid">Укажи дійсну адресу або назву хоста в кожному рядку. Попередні адреси збережено.</string>
+    <string name="devices_addresses_saved">Адреси збережено. Перепідключаємося до хаба…</string>
     <string name="devices_save">Зберегти</string>
     <string name="devices_disconnect">Від’єднати цей телефон</string>
     <string name="devices_disconnect_short">Від’єднати</string>
@@ -90,6 +90,11 @@
     <string name="shade_no_server">Не підключено — відкрийте Ondaero, щоб підключити</string>
     <string name="shade_refused">Ondaero Hub не пустив цей телефон</string>
     <string name="shade_removed">Телефон видалено — підключіть його знову в Ondaero</string>
+    <string name="shade_music_pause">Пауза ♪</string>
+    <string name="shade_music_play">Грати ♪</string>
+    <string name="shade_music_next">Наступний</string>
+    <string name="shade_task">Завдання</string>
+    <string name="shade_task_new">Нове завдання</string>
     <string name="shade_off">Вимкнено</string>
     <!-- The shared timer -->
     <string name="phase_idle">Таймер</string>

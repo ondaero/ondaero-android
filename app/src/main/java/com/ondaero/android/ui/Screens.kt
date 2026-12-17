@@ -92,6 +92,7 @@ fun Page(
     title: String,
     state: LazyListState,
     padding: PaddingValues,
+    back: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val status by Sync.status.collectAsStateWithLifecycle()
@@ -100,14 +101,13 @@ fun Page(
         state = state,
         modifier = Modifier.fillMaxSize().hazeSource(LocalHaze.current, zIndex = 1f),
         contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Ui.gap),
     ) {
         item(key = "title") {
-            Row(Modifier.padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+            AppTopBar(title, back = back) {
                 val (word, color) = when (status) {
                     Sync.Status.Online -> stringResource(R.string.status_online) to palette.good
-                    Sync.Status.Connecting -> stringResource(R.string.status_connecting) to Color(0xFFFF9F0A)
+                    Sync.Status.Connecting -> stringResource(R.string.status_connecting) to MaterialTheme.colorScheme.tertiary
                     Sync.Status.NoServer -> stringResource(R.string.status_no_server) to palette.secondary
                     Sync.Status.Refused -> stringResource(R.string.status_refused) to palette.danger
                     Sync.Status.Removed -> stringResource(R.string.status_removed) to palette.danger
@@ -138,9 +138,9 @@ fun HomeScreen(state: LazyListState, padding: PaddingValues) {
         item(key = "focus") { FocusCard(Modifier.animateItem()) }
         item(key = "calendar") { CalendarCard(Modifier.animateItem()) }
         if (playing.isNotEmpty()) {
-            item(key = "playing-title") { SectionTitle("Сейчас играет", Modifier.animateItem()) }
+            item(key = "playing-title") { SectionTitle(stringResource(R.string.home_playing), Modifier.animateItem()) }
             items(playing, key = { "media:" + it.first }) { (device, item) ->
-                MusicCard(if (device == "me") "Этот телефон" else names[device] ?: "Устройство", item,
+                MusicCard(if (device == "me") stringResource(R.string.devices_this) else names[device] ?: stringResource(R.string.kind_other), item,
                     Modifier.animateItem()) { action ->
                     if (device == "me") LinkService.instance?.controlOwnMedia(action)
                     else Sync.command(device, "media", mapOf("action" to action))
@@ -151,13 +151,12 @@ fun HomeScreen(state: LazyListState, padding: PaddingValues) {
             item(key = "transfers-title") { TransfersTitle(transfers, Modifier.animateItem()) }
             item(key = "transfers") { TransfersCard(transfers, Modifier.animateItem()) }
         }
-        item(key = "devices-title") { SectionTitle("Устройства", Modifier.animateItem()) }
+        item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title), Modifier.animateItem()) }
         item(key = "devices") {
-            GlassCard(Modifier.animateItem(), padding = 8.dp) {
+            GlassCard(Modifier.animateItem(), rows = true) {
                 val sorted = devices.distinctBy { it.id }.sortedWith(compareBy({ !it.online }, { it.name }))
                 if (sorted.isEmpty()) {
-                    Text("Устройства появятся, когда телефон подключится к серверу.",
-                        color = LocalPalette.current.secondary, modifier = Modifier.padding(10.dp))
+                    EmptyNote(stringResource(R.string.home_devices_empty), null)
                 }
                 sorted.forEach { DeviceRow(it) }
             }
@@ -231,17 +230,15 @@ private fun MusicCard(where: String, media: Sync.Media, modifier: Modifier, act:
 @Composable
 private fun DeviceRow(device: Sync.Device) {
     val palette = LocalPalette.current
-    Box(Modifier.padding(horizontal = 10.dp)) {
-        GlassRow(
-            device.name,
-            if (device.online) "в сети" else "не в сети",
-            leading = {
-                IconTile(if (device.kind == "phone") Icons.Rounded.Smartphone else Icons.Rounded.Laptop,
-                    if (device.online) palette.accent else palette.secondary)
-            },
-        ) {
-            device.battery?.let { level -> Battery(level, device.charging) }
-        }
+    GlassRow(
+        device.name,
+        stringResource(if (device.online) R.string.devices_online else R.string.devices_offline),
+        leading = {
+            IconTile(if (device.kind == "phone") Icons.Rounded.Smartphone else Icons.Rounded.Laptop,
+                if (device.online) palette.accent else palette.secondary)
+        },
+    ) {
+        device.battery?.let { level -> Battery(level, device.charging) }
     }
 }
 
@@ -274,11 +271,10 @@ fun RemoteScreen(state: LazyListState, padding: PaddingValues) {
     val computers = devices.filter { it.computer && it.id != Sync.me }.distinctBy { it.id }
         .sortedWith(compareBy({ !it.online }, { it.name }))
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Presenter.target.value = null } }
-    Page("Пульт", state, padding) {
+    Page(stringResource(R.string.pl_remote), state, padding) {
         if (computers.isEmpty()) {
             item(key = "empty") {
-                Text("Компьютеры появятся здесь, когда подключатся к серверу.", color = palette.secondary,
-                    modifier = Modifier.padding(6.dp))
+                EmptyNote(stringResource(R.string.remote_empty), null)
             }
         }
         items(computers, key = { "pc:" + it.id }) { computer ->
@@ -292,9 +288,9 @@ fun RemoteScreen(state: LazyListState, padding: PaddingValues) {
                         val playing = media[computer.id]
                         Text(
                             when {
-                                !computer.online -> "не в сети"
+                                !computer.online -> stringResource(R.string.devices_offline)
                                 playing != null -> "${playing.title}${if (playing.artist.isNotEmpty()) " — " + playing.artist else ""}"
-                                else -> "в сети"
+                                else -> stringResource(R.string.devices_online)
                             },
                             style = MaterialTheme.typography.bodyMedium, color = palette.secondary, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -319,10 +315,10 @@ fun RemoteScreen(state: LazyListState, padding: PaddingValues) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Windows lets no program switch Do Not Disturb; GNOME does.
                     if (computer.kind == "gnome") {
-                        GlassButton("Не беспокоить", Icons.Rounded.DoNotDisturbOn) { send("dnd", mapOf("on" to true)) }
+                        GlassButton(stringResource(R.string.remote_dnd), Icons.Rounded.DoNotDisturbOn) { send("dnd", mapOf("on" to true)) }
                         GlassButton(null, Icons.Rounded.NotificationsActive) { send("dnd", mapOf("on" to false)) }
                     }
-                    GlassButton("Заблокировать", Icons.Rounded.Lock, feel = Feel.Confirm) { send("lock", emptyMap()) }
+                    GlassButton(stringResource(R.string.remote_lock), Icons.Rounded.Lock, feel = Feel.Confirm) { send("lock", emptyMap()) }
                 }
                 RemoteExtras(computer)
             }

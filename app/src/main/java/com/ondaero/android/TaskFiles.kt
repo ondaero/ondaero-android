@@ -8,11 +8,13 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.FileProvider
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 /**
  * A task's files at the hub (0.10.0): attached from any app's file, fetched to open, removed. The hub keeps the
@@ -27,6 +29,7 @@ object TaskFiles {
         data object NotAllowed : Result
         data object NoHub : Result
         data object Failed : Result
+        data object Uncertain : Result
     }
 
     /** Attach a picked file to the task. Runs on the caller's thread: call it off the main one. */
@@ -43,38 +46,82 @@ object TaskFiles {
         }
         if (size > MAX_FILE) return Result.TooBig
         val mime = resolver.getType(uri) ?: "application/octet-stream"
+        // OkHttp asks for the body only once the line is open and the request's head went out: from then on the hub
+        // may have (part of) the file. Set before the first byte, so even an empty file counts.
+        val started = java.util.concurrent.atomic.AtomicBoolean(false)
         val body = object : RequestBody() {
             override fun contentType() = mime.toMediaTypeOrNull()
             override fun contentLength() = size
+            override fun isOneShot() = true
             override fun writeTo(sink: BufferedSink) {
-                resolver.openInputStream(uri)?.use { input -> input.copyTo(sink.outputStream()) }
+                val input = resolver.openInputStream(uri) ?: throw IOException("Document could not be read")
+                started.set(true)
+                input.use { it.copyTo(sink.outputStream()) }
             }
         }
-        val client = Hub.http(context) ?: return Result.NoHub
-        for (address in Hub.ordered(context)) {
-            try {
-                val request = Request.Builder().url("$address/v1/tasks/$taskId/attachments?name=${Uri.encode(name)}")
+        val client = Hub.http(context, OkHttpClient.Builder().retryOnConnectionFailure(false)
+            .followRedirects(false).followSslRedirects(false)) ?: return Result.NoHub
+        val encoded = Uri.encode(name)
+        return upload(Hub.ordered(context), started::get,
+            send = { address ->
+                val request = Request.Builder().url("$address/v1/tasks/$taskId/attachments?name=$encoded")
                     .header("Authorization", "Bearer ${Hub.deviceToken(context)}").post(body).build()
                 client.newCall(request).execute().use { response ->
-                    when (response.code) {
-                        201, 200 -> {
-                            runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()?.let { j ->
-                                val file = Sync.Attachment(j.optString("id"), j.optString("name", name), j.optLong("size"),
-                                    j.optString("mime", mime), j.optLong("created_ms"), j.optString("by"))
-                                if (file.id.isNotEmpty()) Sync.attachments(taskId) { list -> list.filter { it.id != file.id } + file }
-                            }
-                            return Result.Done
-                        }
-                        403 -> return Result.NotAllowed
-                        413 -> return Result.TooBig
-                        in 400..499 -> return Result.Failed
-                    }
+                    response.code to (if (response.isSuccessful) response.body?.string() else null)
                 }
-            } catch (_: Exception) {
-                continue
+            },
+            keep = { file -> Sync.attachments(taskId) { list -> list.filter { it.id != file.id } + file } },
+        )
+    }
+
+    /**
+     * The hub's addresses in turn, as long as no byte of the file has gone out ([started]): a line that never
+     * opened sent nothing, so the next address is safe. POST has no idempotency key at the hub: once bytes went
+     * out, an answer lost is Uncertain and never replayed anywhere.
+     */
+    internal fun upload(
+        addresses: List<String>, started: () -> Boolean, send: (String) -> Pair<Int, String?>, keep: (Sync.Attachment) -> Unit,
+    ): Result {
+        if (addresses.isEmpty()) return Result.NoHub
+        for (address in addresses) {
+            try {
+                val (status, payload) = send(address)
+                return judge(status, payload, keep)
+            } catch (_: IOException) {
+                if (started()) return Result.Uncertain
             }
         }
         return Result.Failed
+    }
+
+    /** One send whose bytes may have gone out: never replayed. */
+    internal fun uploadOnce(send: () -> Pair<Int, String?>, keep: (Sync.Attachment) -> Unit): Result =
+        upload(listOf("once"), { true }, { send() }, keep)
+
+    /** Only a parseable attachment returned by the server confirms a successful upload. */
+    private fun judge(status: Int, payload: String?, keep: (Sync.Attachment) -> Unit): Result =
+        when (status) {
+            in 200..299 -> {
+                val attachment = parseUploadReceipt(payload)
+                if (attachment == null) Result.Uncertain
+                else {
+                    keep(attachment)
+                    Result.Done
+                }
+            }
+            403 -> Result.NotAllowed
+            413 -> Result.TooBig
+            400, 401, 404, 405, 410, 415, 422, 429 -> Result.Failed
+            else -> Result.Uncertain
+        }
+
+    private fun parseUploadReceipt(payload: String?): Sync.Attachment? {
+        val json = runCatching { JSONObject(payload.orEmpty()) }.getOrNull() ?: return null
+        val id = (json.opt("id") as? String)?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,80}")) } ?: return null
+        val name = (json.opt("name") as? String)?.takeIf { it.isNotBlank() } ?: return null
+        val size = (json.opt("size") as? Number)?.toString()?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
+        return Sync.Attachment(id, name, size, json.optString("mime", "application/octet-stream"),
+            json.optLong("created_ms"), json.optString("by"))
     }
 
     /** The file fetched into the cache and handed to an app that opens it; false when it could not be fetched. */

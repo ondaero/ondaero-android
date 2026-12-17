@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pl_a11y_no_lists">No lists are available yet</string>
+    <string name="pl_a11y_open_app_notifications">Open app notification settings</string>
+    <string name="pl_a11y_open_exact_alarms">Open exact alarm settings</string>
+    <string name="pl_a11y_enable_notifications_for_test">Enable notifications to send a test</string>
+    <string name="pl_a11y_test_submitted">Test submitted to Android. Check your notifications.</string>
+    <string name="pl_a11y_test_failed">Could not submit the test notification.</string>
+</resources>
