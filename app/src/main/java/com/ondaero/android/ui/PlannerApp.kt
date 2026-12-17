@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ondaero.android.Hub
+import androidx.compose.material3.MaterialTheme
 import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskPrefs
@@ -223,6 +224,20 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                     Text(shown?.text.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton({ shown?.back?.invoke(); undo = null }) { Text(stringResource(R.string.pl_undo)) }
                 }
+            }
+            // Without the hub the lists show only what the phone already has: say so rather than leave them looking empty.
+            // An unreachable hub keeps the line "connecting": say so only after it has tried for a while.
+            val link by Sync.status.collectAsStateWithLifecycle()
+            var away by remember { mutableStateOf(false) }
+            LaunchedEffect(link) {
+                away = false
+                if (link != Sync.Status.Online && link != Sync.Status.Off) { delay(12_000); away = true }
+            }
+            val refused = link == Sync.Status.Refused || link == Sync.Status.Removed
+            if (planner && Hub.configured(context) && (refused || away)) {
+                Text(stringResource(if (refused) R.string.pl_hub_refused else R.string.pl_hub_away),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).glass(RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.secondary)
             }
             if (planner) {
                 QuickAdd(target, lists, words, focus, retarget = { target = it }, added = { task ->

@@ -176,4 +176,6 @@
     <string name="join_whose_new">A new person</string>
     <string name="join_whose_name">Their name</string>
     <string name="pl_view_only">View only</string>
+    <string name="pl_hub_away">The hub is out of reach: you see what the phone has, and changes go when it is back.</string>
+    <string name="pl_hub_refused">The hub no longer takes this phone. Pair it again in Devices.</string>
 </resources>

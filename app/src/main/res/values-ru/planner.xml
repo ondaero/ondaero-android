@@ -176,4 +176,6 @@
     <string name="join_whose_new">Новый человек</string>
     <string name="join_whose_name">Имя</string>
     <string name="pl_view_only">Только просмотр</string>
+    <string name="pl_hub_away">Хаб недоступен: видно то, что есть на телефоне, изменения уйдут, когда он появится.</string>
+    <string name="pl_hub_refused">Хаб больше не принимает этот телефон. Подключите его заново в «Устройствах».</string>
 </resources>
