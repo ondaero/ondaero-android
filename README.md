@@ -18,7 +18,11 @@ in. See [the protocol](https://github.com/ondaero/ondaero-hub/blob/main/docs/pro
 
 ## What it does
 
-- the shared focus timer and to-do list, with reminders on every device;
+- the shared focus timer;
+- **Tasks**, a planner for one hand, shared through the hub: My day, the next days and a calendar, lists and shared
+  spaces, a due date apart from its own reminder (once or repeating), pins, tags, subtasks, files, and assignees and
+  comments in a shared space. A change made away from the hub goes when it is back; in a space where you only view,
+  nothing can be changed;
 - what plays on each device, with play, pause and skip sent to it;
 - a remote for each computer: music, volume, Do Not Disturb, screen lock, its apps' sound, sleep and power off, and
   a presentation clicker;
