@@ -194,4 +194,18 @@
     <string name="pl_capture_local">Saved on this phone: %1$s</string>
     <string name="pl_capture_pending">Waiting to sync: %1$s</string>
     <string name="pl_capture_synced">Synced: %1$s</string>
+    <!-- Board columns (hub board_columns) -->
+    <string name="pl_add_column">Add column</string>
+    <string name="pl_column_name">Column name</string>
+    <string name="pl_column">Column</string>
+    <string name="pl_column_empty">No tasks</string>
+    <string name="pl_column_actions">Column actions: %1$s</string>
+    <string name="pl_rename_column">Rename column</string>
+    <string name="pl_delete_column">Delete column</string>
+    <string name="pl_delete_column_title">Delete column “%1$s”?</string>
+    <plurals name="pl_delete_column_tasks">
+        <item quantity="one">Its %1$d task moves to “%2$s”.</item>
+        <item quantity="other">Its %1$d tasks move to “%2$s”.</item>
+    </plurals>
+    <string name="pl_move_to_column">Move to column</string>
 </resources>

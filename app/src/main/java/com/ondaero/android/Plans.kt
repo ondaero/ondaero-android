@@ -14,9 +14,12 @@ data class TeamCapabilities(
     val assistantChat: Boolean = false,
     /** The hub deletes a whole list, with its tasks, when asked (`{"t":"list","op":"delete"}`). */
     val listDelete: Boolean = false,
+    /** The hub keeps lists' board columns and tasks' `column_id` (see [BoardColumns]). */
+    val boardColumns: Boolean = false,
 ) {
     fun json(): JSONObject = JSONObject().put("team", team).put("personal_plan", personalPlan)
         .put("invite_email", inviteEmail).put("assistant_chat", assistantChat).put("list_delete", listDelete)
+        .put("board_columns", boardColumns)
 
     companion object {
         val NONE = TeamCapabilities()
@@ -25,7 +28,7 @@ data class TeamCapabilities(
         fun of(json: JSONObject?): TeamCapabilities = if (json == null) NONE else TeamCapabilities(
             team = json.optBoolean("team"), personalPlan = json.optBoolean("personal_plan"),
             inviteEmail = json.optBoolean("invite_email"), assistantChat = json.optBoolean("assistant_chat"),
-            listDelete = json.optBoolean("list_delete"),
+            listDelete = json.optBoolean("list_delete"), boardColumns = json.optBoolean("board_columns"),
         )
     }
 }

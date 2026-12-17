@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +55,9 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +91,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.BoardColumn
+import com.ondaero.android.BoardColumns
 import com.ondaero.android.Hub
 import com.ondaero.android.R
 import com.ondaero.android.Sync
@@ -95,6 +100,7 @@ import com.ondaero.android.TaskFields
 import com.ondaero.android.TaskListOps
 import com.ondaero.android.TaskPrefs
 import com.ondaero.android.TaskViews
+import com.ondaero.android.TeamWire
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -462,6 +468,8 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
     val shown = TaskViews.arrange(inside, LocalDate.now(), sort, filter, showDone, query)
     val name = list?.name ?: stringResource(R.string.pl_default_list)
     var menu by remember { mutableStateOf(false) }
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    val board = BoardColumns.shown(list, capabilities)
     PlannerList(state, padding) {
         item(key = "top") {
             PlannerTopBar(name, back = back, search = act.search, settings = act.settings, menu = if (list == null) null else ({
@@ -512,6 +520,21 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
             }
         }
         when {
+            // A board: the tasks under their columns, each column with its own menu (owners and editors).
+            board && list != null -> {
+                val groups = BoardColumns.group(shown, list.columns)
+                groups.forEach { (column, inColumn) ->
+                    item(key = "column:${column.id}") {
+                        Column {
+                            ColumnHeader(list, column, inside)
+                            if (inColumn.isEmpty()) {
+                                Text(stringResource(R.string.pl_column_empty), style = MaterialTheme.typography.bodySmall,
+                                    color = palette.secondary, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+                            } else TaskCard(inColumn, lists, words, false, act)
+                        }
+                    }
+                }
+            }
             inside.isEmpty() -> item(key = "empty") {
                 EmptyNote(stringResource(R.string.pl_list_empty), stringResource(R.string.pl_list_empty_hint))
             }
@@ -798,7 +821,13 @@ private fun ListMenu(
     val canDelete = TaskListOps.canDelete(list, spaces, standalone, capabilities)
     val done = TaskListOps.completed(tasks, list, all)
     val canClear = done.isNotEmpty() && !TaskListOps.viewOnly(list, spaces)
+    var addingColumn by rememberSaveable(list.id) { mutableStateOf(false) }
+    val canAddColumn = BoardColumns.canAdd(list, capabilities) && TeamWire.writableList(list, spaces, standalone)
     DropdownMenu(expanded, dismiss) {
+        if (canAddColumn) DropdownMenuItem({ Text(stringResource(R.string.pl_add_column)) }, onClick = {
+            dismiss()
+            addingColumn = true
+        }, leadingIcon = { Icon(Icons.Rounded.ViewColumn, null) })
         if (canRename) DropdownMenuItem({ Text(stringResource(R.string.pl_rename_list)) }, onClick = {
             dismiss()
             renaming = true
@@ -816,6 +845,11 @@ private fun ListMenu(
             dismiss()
             deleting = true
         }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = palette.danger) })
+    }
+    if (addingColumn) NameDialog(stringResource(R.string.pl_add_column), "", stringResource(R.string.pl_create),
+        { addingColumn = false }, label = stringResource(R.string.pl_column_name)) { new ->
+        addingColumn = false
+        Sync.addColumn(list, new)
     }
     if (renaming) NameDialog(stringResource(R.string.pl_rename_list), list.name, stringResource(R.string.pl_save), { renaming = false }) { new ->
         renaming = false
@@ -837,3 +871,71 @@ private fun ListMenu(
         }
     }
 }
+
+/**
+ * A column's header on a list's board: its name and how many open tasks it holds, and for owners and editors its
+ * menu (⋯, or a long press): rename, and delete while another column is left, which asks first when tasks would
+ * move and says where they go.
+ */
+@Composable
+private fun ColumnHeader(list: Sync.TaskList, column: BoardColumn, listTasks: List<Sync.Task>) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
+    val person by Sync.person.collectAsStateWithLifecycle()
+    val standalone = !Hub.configured(context) && person == null
+    val writable = TeamWire.writableList(list, spaces, standalone)
+    var menu by remember(column.id) { mutableStateOf(false) }
+    var renaming by rememberSaveable(column.id) { mutableStateOf(false) }
+    var deleting by rememberSaveable(column.id) { mutableStateOf(false) }
+    val inColumn = BoardColumns.tasksIn(listTasks, list.columns, column.id)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .then(if (writable) Modifier.combinedClickableLong { menu = true } else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionTitle(column.name, Modifier.weight(1f).padding(bottom = 4.dp))
+            Text("${inColumn.count { !it.done }}", style = MaterialTheme.typography.labelLarge, color = palette.secondary)
+            if (writable) {
+                IconButton({ menu = true }) {
+                    Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.pl_column_actions, column.name))
+                }
+            } else Spacer(Modifier.width(12.dp))
+        }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text(stringResource(R.string.pl_rename_column)) }, onClick = {
+                menu = false
+                renaming = true
+            }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
+            if (BoardColumns.canDelete(list.columns)) {
+                DropdownMenuItem({ Text(stringResource(R.string.pl_delete_column), color = palette.danger) }, onClick = {
+                    menu = false
+                    if (inColumn.isEmpty()) Sync.deleteColumn(list, column.id) else deleting = true
+                }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = palette.danger) })
+            }
+        }
+    }
+    if (renaming) NameDialog(stringResource(R.string.pl_rename_column), column.name, stringResource(R.string.pl_save),
+        { renaming = false }, label = stringResource(R.string.pl_column_name)) { new ->
+        renaming = false
+        Sync.renameColumn(list, column.id, new)
+    }
+    if (deleting) {
+        val target = BoardColumns.firstOther(list.columns, column.id)?.name.orEmpty()
+        ConfirmDialog(
+            stringResource(R.string.pl_delete_column_title, column.name),
+            context.resources.getQuantityString(R.plurals.pl_delete_column_tasks, inColumn.size, inColumn.size, target),
+            stringResource(R.string.pl_delete_column),
+            dismiss = { deleting = false },
+        ) {
+            deleting = false
+            Sync.deleteColumn(list, column.id)
+        }
+    }
+}
+
+/** A long press alone (a tap does nothing): for a header whose menu also has its own button. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableLong(onLong: () -> Unit): Modifier =
+    this.then(Modifier.combinedClickable(onClick = {}, onLongClick = onLong))

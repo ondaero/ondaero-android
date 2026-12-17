@@ -40,6 +40,8 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.ViewColumn
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +76,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.BoardColumn
+import com.ondaero.android.BoardColumns
 import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskFields
@@ -91,6 +95,7 @@ import java.time.ZoneId
 private data class Draft(
     val title: String,
     val listId: String?,
+    val columnId: String?,
     val dueDate: String?,
     val dueTime: String?,
     val remindAtMs: Long?,
@@ -104,7 +109,7 @@ private data class Draft(
 )
 
 private fun draftOf(task: Sync.Task, today: LocalDate) = Draft(
-    task.title, task.listId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs), task.remindRepeat,
+    task.title, task.listId, task.columnId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs), task.remindRepeat,
     task.pinned, task.tags, task.subtasks, task.assigneeIds,
     task.planDay == today.toString(), task.note,
 )
@@ -185,7 +190,7 @@ fun TaskSheet(
         val d = draft.copy(tags = withTag(draft.tags, tagText), subtasks = withSubtask(draft.subtasks, subtaskText))
         Sync.change(task) {
             it.copy(
-                title = d.title, listId = d.listId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
+                title = d.title, listId = d.listId, columnId = d.columnId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
                 remindAtMs = d.remindAtMs?.plus(Sync.offsetMs),
                 remindRepeat = d.remindRepeat.takeIf { d.remindAtMs != null },
                 pinned = d.pinned, tags = d.tags, subtasks = d.subtasks, assigneeIds = d.assigneeIds,
@@ -263,7 +268,14 @@ fun TaskSheet(
                 Spacer(Modifier.height(10.dp))
                 Box {
                 Column {
-                ListRow(draft.listId, lists) { draft = draft.copy(listId = it) }
+                // Another list: the task starts in that list's first column, as the hub does.
+                ListRow(draft.listId, lists) {
+                    draft = draft.copy(listId = it, columnId = if (it == draft.listId) draft.columnId else null)
+                }
+                val board = lists.firstOrNull { it.id == draft.listId } ?: lists.firstOrNull { it.default }
+                if (BoardColumns.shown(board, capabilities) && board != null) {
+                    ColumnRow(draft.columnId, board.columns) { draft = draft.copy(columnId = it) }
+                }
                 DueRow(draft, words, today) { date, time -> draft = draft.copy(dueDate = date, dueTime = time) }
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
@@ -335,6 +347,26 @@ private fun ListRow(listId: String?, lists: List<Sync.TaskList>, chosen: (String
             DropdownMenu(open, { open = false }) {
                 lists.forEach { list ->
                     DropdownMenuItem({ Text(list.name) }, onClick = { open = false; chosen(list.id) })
+                }
+            }
+        }
+    }
+}
+
+/** "Move to column": the column of its list's board the task is in (null or unknown: the first). */
+@Composable
+private fun ColumnRow(columnId: String?, columns: List<BoardColumn>, chosen: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val current = columns.firstOrNull { it.id == columnId } ?: columns.first()
+    SheetLine(Icons.Rounded.ViewColumn, stringResource(R.string.pl_column)) {
+        Box {
+            TextButton({ open = true }) { Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            DropdownMenu(open, { open = false }) {
+                Text(stringResource(R.string.pl_move_to_column), style = MaterialTheme.typography.labelMedium,
+                    color = LocalPalette.current.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                columns.forEach { column ->
+                    DropdownMenuItem({ Text(column.name) }, onClick = { open = false; chosen(column.id) },
+                        trailingIcon = if (column.id == current.id) ({ Icon(Icons.Rounded.Check, null) }) else null)
                 }
             }
         }

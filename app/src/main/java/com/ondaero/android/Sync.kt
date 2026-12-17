@@ -95,6 +95,8 @@ object Sync {
         val assigneeIds: List<String> = emptyList(),
         /** Files on the task: the hub's alone, never sent back. */
         val attachments: List<Attachment> = emptyList(),
+        /** The board column of its list (hub `board_columns`); null or unknown shows in the first column. */
+        val columnId: String? = null,
     )
 
     data class Subtask(val id: String, val title: String, val done: Boolean, val position: Int)
@@ -114,7 +116,12 @@ object Sync {
     )
 
     /** A list of tasks at the hub; each person has one `default` list. */
-    data class TaskList(val id: String, val name: String, val position: Int, val default: Boolean, val updatedMs: Long, val spaceId: String? = null)
+    data class TaskList(
+        val id: String, val name: String, val position: Int, val default: Boolean, val updatedMs: Long,
+        val spaceId: String? = null,
+        /** Its board columns, in order (hub `board_columns`); none: no board. */
+        val columns: List<BoardColumn> = emptyList(),
+    )
 
     /** What every device shares as settings (the server's SETTINGS): quiet while focusing, the battery's news. */
     data class Shared(
@@ -468,7 +475,10 @@ object Sync {
                     val list = taskListOf(message.getJSONObject("list"))
                     synchronized(unsentLists) {
                         val mine = _lists.value.firstOrNull { it.id == list.id }
-                        if (mine == null || list.updatedMs >= mine.updatedMs) unsentLists.remove(list.id)
+                        if (mine == null || list.updatedMs >= mine.updatedMs) {
+                            unsentLists.remove(list.id)
+                            unsentColumns.remove(list.id)
+                        }
                     }
                     _lists.value = (_lists.value.filter { it.id != list.id } + list).sortedBy { it.position }
                 } else {
@@ -796,21 +806,59 @@ object Sync {
         return next
     }
 
-    private fun listPut(list: TaskList) = JSONObject().put("t", "list").put("op", "put").put("list",
+    /** A list put; its columns only when they changed here (without the key the hub keeps them). */
+    private fun listPut(list: TaskList, columns: Boolean = false) = JSONObject().put("t", "list").put("op", "put").put("list",
         JSONObject().put("id", list.id).put("name", list.name).put("position", list.position)
-            .put("updated_ms", list.updatedMs))
+            .put("updated_ms", list.updatedMs)
+            .apply { if (columns) put("columns", BoardColumns.json(list.columns)) })
+
+    /** Lists whose columns were changed here and not yet put back by the hub: their puts carry the columns. */
+    private val unsentColumns = LinkedHashSet<String>()
+
+    /**
+     * A list's columns changed (added, renamed or deleted), here at once and at the hub when it hears; only with a
+     * hub that keeps columns, and only by an owner or editor (the screens offer it only then). Tasks of a deleted
+     * column move to the first column left, here as at the hub (whose task puts follow).
+     */
+    fun setColumns(list: TaskList, how: (List<BoardColumn>) -> List<BoardColumn>) {
+        if (_capabilities.value?.boardColumns != true) return
+        val now = _lists.value.firstOrNull { it.id == list.id } ?: list
+        val columns = how(now.columns)
+        if (now.columns == columns) return
+        val next = now.copy(columns = columns, updatedMs = maxOf(System.currentTimeMillis() + offsetMs, now.updatedMs + 1))
+        _lists.value = (_lists.value.filter { it.id != next.id } + next).sortedBy { it.position }
+        _tasks.value = BoardColumns.reassigned(_tasks.value, next.id, columns)
+        synchronized(unsentLists) {
+            unsentLists += next.id
+            unsentColumns += next.id
+        }
+        send(listPut(next, columns = true))
+        keep()
+    }
+
+    fun addColumn(list: TaskList, name: String) =
+        setColumns(list) { BoardColumns.added(it, UUID.randomUUID().toString(), name) }
+
+    fun renameColumn(list: TaskList, id: String, name: String) = setColumns(list) { BoardColumns.renamed(it, id, name) }
+
+    fun deleteColumn(list: TaskList, id: String) = setColumns(list) { BoardColumns.removed(it, id) }
+
+    /** A task put in a column of its list. */
+    fun moveToColumn(task: Task, columnId: String) = change(task) { it.copy(columnId = columnId) }
 
     /** The hub's lists, with this phone's changes it has not taken yet kept on top. */
     private fun mergeLists(server: List<TaskList>): List<TaskList> = synchronized(unsentLists) {
         val mine = _lists.value.filter { it.id in unsentLists }
         val kept = mine.filter { local -> server.none { it.id == local.id && it.updatedMs >= local.updatedMs } }
         unsentLists.retainAll(kept.map { it.id }.toSet())
+        unsentColumns.retainAll(unsentLists)
         (server.filter { s -> kept.none { it.id == s.id } } + kept).sortedBy { it.position }
     }
 
     private fun sendUnsentLists() {
         val pending = synchronized(unsentLists) { _lists.value.filter { it.id in unsentLists } }
-        pending.forEach { send(listPut(it)) }
+        val columns = synchronized(unsentLists) { unsentColumns.toSet() }
+        pending.forEach { send(listPut(it, columns = it.id in columns)) }
         val deletions = synchronized(unsentListDeletes) { unsentListDeletes.toList() }
         deletions.forEach { (id, stamp) -> sendListDeletion(id, stamp) }
     }
@@ -842,7 +890,10 @@ object Sync {
     fun deleteList(list: TaskList): Int {
         val gone = TaskListOps.tasksOf(_tasks.value, list.id).size
         dropList(list.id)
-        synchronized(unsentLists) { unsentLists.remove(list.id) }
+        synchronized(unsentLists) {
+            unsentLists.remove(list.id)
+            unsentColumns.remove(list.id)
+        }
         if (!standalone()) {
             val stamp = maxOf(System.currentTimeMillis() + offsetMs, list.updatedMs + 1)
             synchronized(unsentListDeletes) { unsentListDeletes[list.id] = stamp }
@@ -886,7 +937,8 @@ object Sync {
         JSONObject().put("t", "task").put("op", "delete").put("id", id).put("updated_ms", stamp)
 
     private fun putting(task: Task): JSONObject =
-        JSONObject().put("t", "task").put("op", "put").put("task", TaskFields.write(task))
+        JSONObject().put("t", "task").put("op", "put")
+            .put("task", TaskFields.write(task, column = _capabilities.value?.boardColumns == true))
 
     /**
      * A task's files as the hub just answered (an upload's 201, a removal's 204), here at once; the hub's own put
@@ -1159,7 +1211,7 @@ object Sync {
         worker.execute {
             if (Hub.configured(app)) return@execute
             synchronized(unsent) { unsent.clear(); publishPendingTasks() }
-            synchronized(unsentLists) { unsentLists.clear() }
+            synchronized(unsentLists) { unsentLists.clear(); unsentColumns.clear() }
             synchronized(unsentListDeletes) { unsentListDeletes.clear() }
             waiting.clear()
             _tasks.value = emptyList()
@@ -1224,11 +1276,13 @@ object Sync {
         id = json.getString("id"), name = json.optString("name"), position = json.optInt("position"),
         default = json.optBoolean("default"), updatedMs = json.optLong("updated_ms"),
         spaceId = json.optString("space_id").ifEmpty { null },
+        columns = BoardColumns.read(json.optJSONArray("columns")),
     )
 
     private fun listJson(list: TaskList) = JSONObject().put("id", list.id).put("name", list.name)
         .put("position", list.position).put("default", list.default).put("updated_ms", list.updatedMs)
         .put("space_id", list.spaceId ?: JSONObject.NULL)
+        .put("columns", BoardColumns.json(list.columns))
 
     private fun sharedOf(json: JSONObject) = Shared(
         focusQuiet = json.optBoolean("focus_quiet", true), batteryLow = json.optInt("battery_low", 20),
@@ -1268,6 +1322,7 @@ object Sync {
                     unsent.map { (id, deletedMs) -> JSONObject().put("id", id).put("deleted_ms", deletedMs ?: JSONObject.NULL) }
                 }))
                 .put("unsent_lists", JSONArray(synchronized(unsentLists) { unsentLists.toList() }))
+                .put("unsent_list_columns", JSONArray(synchronized(unsentLists) { unsentColumns.toList() }))
                 .put("unsent_list_deletes", JSONArray(synchronized(unsentListDeletes) {
                     unsentListDeletes.map { (id, stamp) -> JSONObject().put("id", id).put("deleted_ms", stamp) }
                 }))
@@ -1309,6 +1364,9 @@ object Sync {
             timerMovedAway = json.optBoolean("moved")
             json.optJSONArray("unsent_lists")?.let { ids ->
                 synchronized(unsentLists) { for (i in 0 until ids.length()) unsentLists += ids.getString(i) }
+            }
+            json.optJSONArray("unsent_list_columns")?.let { ids ->
+                synchronized(unsentLists) { for (i in 0 until ids.length()) unsentColumns += ids.getString(i) }
             }
             json.optJSONArray("unsent_list_deletes")?.let { list ->
                 synchronized(unsentListDeletes) {

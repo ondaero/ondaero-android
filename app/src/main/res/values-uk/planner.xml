@@ -194,4 +194,20 @@
     <string name="pl_capture_local">Збережено на телефоні: %1$s</string>
     <string name="pl_capture_pending">У черзі на синхронізацію: %1$s</string>
     <string name="pl_capture_synced">Синхронізовано: %1$s</string>
+    <!-- Board columns (hub board_columns) -->
+    <string name="pl_add_column">Додати колонку</string>
+    <string name="pl_column_name">Назва колонки</string>
+    <string name="pl_column">Колонка</string>
+    <string name="pl_column_empty">Немає задач</string>
+    <string name="pl_column_actions">Дії з колонкою: %1$s</string>
+    <string name="pl_rename_column">Перейменувати колонку</string>
+    <string name="pl_delete_column">Видалити колонку</string>
+    <string name="pl_delete_column_title">Видалити колонку «%1$s»?</string>
+    <plurals name="pl_delete_column_tasks">
+        <item quantity="one">Її %1$d задача перейде до «%2$s».</item>
+        <item quantity="few">Її %1$d задачі перейдуть до «%2$s».</item>
+        <item quantity="many">Її %1$d задач перейдуть до «%2$s».</item>
+        <item quantity="other">Її %1$d задачі перейдуть до «%2$s».</item>
+    </plurals>
+    <string name="pl_move_to_column">Перемістити в колонку</string>
 </resources>

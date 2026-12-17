@@ -44,6 +44,8 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.ViewColumn
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenuItem
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.BoardColumns
 import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.Hub
@@ -184,6 +187,10 @@ fun PlannerTaskRow(
     val day = Sync.plannerTask(task, plans).planDay
     var revealed by remember(task.id) { mutableStateOf(false) }
     var menu by remember(task.id) { mutableStateOf(false) }
+    // The long press's "Move to column": the menu then lists the columns of the task's list.
+    var pickingColumn by remember(task.id) { mutableStateOf(false) }
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    val board = TaskViews.listOf(task, lists)?.takeIf { BoardColumns.shown(it, capabilities) }
     val haptics = rememberHaptics()
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     val openLabel = stringResource(R.string.task_gesture_open)
@@ -257,8 +264,23 @@ fun PlannerTaskRow(
                 }
             }
             // The long press: the same three actions as the swipe and the sheet.
-            DropdownMenu(menu, { menu = false }) {
+            DropdownMenu(menu, { menu = false; pickingColumn = false }) {
+                if (pickingColumn && board != null) {
+                    val current = BoardColumns.columnOf(task, board.columns)
+                    board.columns.forEach { column ->
+                        DropdownMenuItem({ Text(column.name) }, onClick = {
+                            menu = false
+                            pickingColumn = false
+                            if (task.columnId != column.id) Sync.moveToColumn(task, column.id)
+                        }, trailingIcon = if (column.id == current) ({ Icon(Icons.Rounded.Check, null) }) else null)
+                    }
+                    return@DropdownMenu
+                }
                 DropdownMenuItem({ Text(openLabel) }, onClick = { menu = false; open(task) })
+                if (!viewOnly && board != null && board.columns.size > 1) {
+                    DropdownMenuItem({ Text(stringResource(R.string.pl_move_to_column)) }, onClick = { pickingColumn = true },
+                        leadingIcon = { Icon(Icons.Rounded.ViewColumn, null) })
+                }
                 if (!viewOnly) {
                     DropdownMenuItem({ Text(completeLabel) }, onClick = { menu = false; complete(task) },
                         leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) })

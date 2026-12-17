@@ -62,6 +62,7 @@ object TaskFields {
             updatedMs = if (json.has("updated_ms")) json.optLong("updated_ms") else old?.updatedMs ?: 0,
             dueMs = dueMs,
             listId = text("list_id", old?.listId),
+            columnId = text("column_id", old?.columnId),
             note = text("note", old?.note).orEmpty(),
             dueDate = dueDate,
             dueTime = dueTime,
@@ -76,8 +77,11 @@ object TaskFields {
         )
     }
 
-    /** The task as the phone says it: every field, the new ones too (a hub of protocol 2 passes them over). */
-    fun write(task: Sync.Task): JSONObject = JSONObject()
+    /**
+     * The task as the phone says it: every field, the new ones too (a hub of protocol 2 passes them over). Its
+     * column only with [column] (the phone's cache, or a hub that keeps columns): without the key the hub keeps it.
+     */
+    fun write(task: Sync.Task, column: Boolean = true): JSONObject = JSONObject()
         .put("id", task.id).put("title", task.title).put("done", task.done)
         .put("done_at_ms", if (task.done) task.updatedMs else JSONObject.NULL)
         .put("created_ms", task.createdMs).put("updated_ms", task.updatedMs)
@@ -95,6 +99,7 @@ object TaskFields {
             JSONObject().put("id", it.id).put("title", it.title).put("done", it.done).put("position", it.position)
         }))
         .put("assignee_ids", JSONArray(task.assigneeIds))
+        .apply { if (column) put("column_id", task.columnId ?: JSONObject.NULL) }
 
     private fun strings(array: JSONArray?): List<String> =
         if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it).ifEmpty { null } }
