@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
@@ -93,8 +96,9 @@ private const val HUB_README = "https://github.com/ondaero/ondaero-hub#readme"
 private const val START_COMMAND = "docker compose up -d"
 
 /**
- * Getting started, its own full screen with no planner chrome (onboarding spec C1–C5), one step at a time: Welcome's
- * three choices, how to run a new hub, finding the hub, setting it up or signing in, waiting for the other device,
+ * Getting started, its own full screen with no planner chrome (onboarding spec C1–C5, Welcome v2), one step at a time:
+ * Welcome's three choices (this device, an Ondaero account, one's own server), the account's "soon" screen, one's own
+ * server (connect or install), how to run a new hub, finding the hub, setting it up or signing in, waiting for the other device,
  * then the question about this phone's own tasks. Every step after Welcome has a top bar (Back and the step's
  * title), its content, and its main button pinned at the bottom. [close] leaves it; [useHere] is "Use on this device
  * only".
@@ -115,7 +119,7 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
 
     fun go(next: Stage) {
         if (next is Stage.Find && next.fromNewHub) fromNewHub = true
-        if (next == Stage.Welcome) fromNewHub = false
+        if (next == Stage.Welcome || next == Stage.SelfHost) fromNewHub = false
         problem = null
         step = null
         stage = next
@@ -156,6 +160,8 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
         contentKey = { it::class }, label = "onboarding") { now ->
         when (now) {
             Stage.Welcome -> Welcome(padding, go = ::go, useHere = useHere)
+            Stage.Cloud -> CloudSoon(padding, titleBack, selfHost = { go(Stage.SelfHost) }, useHere = useHere)
+            Stage.SelfHost -> SelfHost(padding, titleBack, connect = { go(Stage.Find()) }, install = { go(Stage.NewHub) })
             Stage.NewHub -> NewHub(padding, titleBack) { go(Stage.Find(fromNewHub = true)) }
             is Stage.Find -> FindHub(padding, titleBack, chosen = { go(Onboarding.afterFind(it)) }, scanned = { ticket ->
                 val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false)
@@ -242,11 +248,42 @@ private fun Welcome(padding: PaddingValues, go: (Stage) -> Unit, useHere: () -> 
         }
         ChoiceCard(Icons.Rounded.PhoneAndroid, stringResource(R.string.ob_local), stringResource(R.string.ob_local_about),
             onClick = useHere)
-        ChoiceCard(Icons.AutoMirrored.Rounded.Login, stringResource(R.string.ob_join), stringResource(R.string.ob_join_about),
-            prominent = true) { go(Stage.Find()) }
-        ChoiceCard(Icons.Rounded.Dns, stringResource(R.string.ob_new), stringResource(R.string.ob_new_about)) {
-            go(Stage.NewHub)
+        ChoiceCard(Icons.Rounded.Cloud, stringResource(R.string.ob_cloud), stringResource(R.string.ob_cloud_about),
+            badge = if (Onboarding.CLOUD_READY) null else stringResource(R.string.ob_badge_soon), soon = true) {
+            go(Onboarding.cloudCard())
         }
+        ChoiceCard(Icons.Rounded.Dns, stringResource(R.string.ob_self), stringResource(R.string.ob_self_about),
+            prominent = true, badge = stringResource(R.string.ob_badge_self)) { go(Stage.SelfHost) }
+    }
+}
+
+// Ondaero account, while the cloud is not open yet
+
+@Composable
+private fun CloudSoon(padding: PaddingValues, back: (() -> Unit)?, selfHost: () -> Unit, useHere: () -> Unit) {
+    StepScreen(padding, stringResource(R.string.ob_cloud), back, bottom = {
+        GlassButton(stringResource(R.string.ob_self), Icons.Rounded.Dns, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            onClick = selfHost)
+        PrimaryButton(stringResource(R.string.ob_use_here), icon = Icons.Rounded.PhoneAndroid, onClick = useHere)
+    }) {
+        Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconTile(Icons.Rounded.Cloud, LocalPalette.current.accent, 72.dp)
+        }
+        GlassCard { Text(stringResource(R.string.ob_cloud_soon), style = MaterialTheme.typography.bodyLarge) }
+    }
+}
+
+// Your own server: connect to it or install one
+
+@Composable
+private fun SelfHost(padding: PaddingValues, back: (() -> Unit)?, connect: () -> Unit, install: () -> Unit) {
+    StepScreen(padding, stringResource(R.string.ob_self), back) {
+        Text(stringResource(R.string.ob_self_lead), style = MaterialTheme.typography.bodyLarge,
+            color = LocalPalette.current.secondary, modifier = Modifier.padding(horizontal = 4.dp))
+        ChoiceCard(Icons.AutoMirrored.Rounded.Login, stringResource(R.string.ob_self_connect),
+            stringResource(R.string.ob_self_connect_about), prominent = true, onClick = connect)
+        ChoiceCard(Icons.Rounded.AddCircleOutline, stringResource(R.string.ob_self_install),
+            stringResource(R.string.ob_self_install_about), onClick = install)
     }
 }
 
@@ -260,16 +297,27 @@ private fun AppLogo() {
     }
 }
 
-/** A large tappable choice: its icon, title, one line about it, and a chevron. */
+/** A large tappable choice: its icon, title (with an optional [badge] beside it), one line about it, and a chevron. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceCard(icon: ImageVector, title: String, about: String, prominent: Boolean = false, onClick: () -> Unit) {
+private fun ChoiceCard(icon: ImageVector, title: String, about: String, prominent: Boolean = false, badge: String? = null,
+    soon: Boolean = false, onClick: () -> Unit) {
     val palette = LocalPalette.current
     GlassCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, if (prominent) palette.accent else palette.good, 48.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
+                if (badge == null) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.CenterVertically))
+                        Box(Modifier.align(Alignment.CenterVertically)) {
+                            StatusPill(badge, if (soon) palette.secondary else palette.accent)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(about, style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
             }

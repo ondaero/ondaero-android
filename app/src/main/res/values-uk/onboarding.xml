@@ -3,11 +3,23 @@
     <string name="ob_welcome_title">Вітаємо в Ondaero</string>
     <string name="ob_welcome_lead">Ваші завдання й нотатки — на всіх пристроях.</string>
     <string name="ob_local">Лише на цьому пристрої</string>
-    <string name="ob_local_about">Усе залишається тут. Хаб можна підключити пізніше.</string>
+    <string name="ob_local_about">Усе залишиться тут. Підключитися можна пізніше.</string>
+    <string name="ob_cloud">Акаунт Ondaero</string>
+    <string name="ob_cloud_about">Вхід через e-mail. Синхронізація без власного сервера.</string>
+    <string name="ob_badge_soon">Незабаром</string>
+    <string name="ob_self">Власний сервер</string>
+    <string name="ob_self_about">Self-host: Ondaero Hub вдома, на Raspberry Pi чи NAS.</string>
+    <string name="ob_badge_self">Self-host</string>
     <string name="ob_join">Підключитися до хаба</string>
-    <string name="ob_join_about">Увійдіть до хаба, яким уже користуєтеся ви чи ваша родина.</string>
     <string name="ob_new">Налаштувати новий хаб</string>
-    <string name="ob_new_about">Запустіть Ondaero Hub на домашньому сервері, Raspberry Pi або NAS.</string>
+
+    <string name="ob_cloud_soon">Хмара Ondaero ще готується. А поки користуйтеся Ondaero на цьому пристрої або підключіть власний сервер — завдання можна буде перенести в акаунт пізніше.</string>
+    <string name="ob_use_here">Користуватися на цьому пристрої</string>
+    <string name="ob_self_lead">Ondaero Hub працює на вашому комп’ютері, Raspberry Pi чи NAS. Дані не залишають його.</string>
+    <string name="ob_self_connect">Підключитися до власного сервера</string>
+    <string name="ob_self_connect_about">Хаб уже працює вдома чи на роботі.</string>
+    <string name="ob_self_install">Встановити новий сервер</string>
+    <string name="ob_self_install_about">Покрокова інструкція: Docker, Raspberry Pi або NAS.</string>
 
     <string name="ob_new_step1">На комп’ютері, який стане хабом, встановіть Docker і завантажте compose.yaml Ondaero Hub.</string>
     <string name="ob_new_step2">У цій теці запустіть його:</string>

@@ -3,11 +3,23 @@
     <string name="ob_welcome_title">Добро пожаловать в Ondaero</string>
     <string name="ob_welcome_lead">Ваши задачи и заметки — на всех устройствах.</string>
     <string name="ob_local">Только на этом устройстве</string>
-    <string name="ob_local_about">Всё остаётся здесь. Хаб можно подключить позже.</string>
+    <string name="ob_local_about">Всё останется здесь. Подключиться можно позже.</string>
+    <string name="ob_cloud">Аккаунт Ondaero</string>
+    <string name="ob_cloud_about">Вход по e-mail. Синхронизация без своего сервера.</string>
+    <string name="ob_badge_soon">Скоро</string>
+    <string name="ob_self">Свой сервер</string>
+    <string name="ob_self_about">Self-host: Ondaero Hub дома, на Raspberry Pi или NAS.</string>
+    <string name="ob_badge_self">Self-host</string>
     <string name="ob_join">Подключиться к хабу</string>
-    <string name="ob_join_about">Войдите в хаб, которым уже пользуетесь вы или ваша семья.</string>
     <string name="ob_new">Настроить новый хаб</string>
-    <string name="ob_new_about">Запустите Ondaero Hub на домашнем сервере, Raspberry Pi или NAS.</string>
+
+    <string name="ob_cloud_soon">Облако Ondaero ещё готовится. А пока пользуйтесь Ondaero на этом устройстве или подключите свой сервер — задачи можно будет перенести в аккаунт позже.</string>
+    <string name="ob_use_here">Использовать на этом устройстве</string>
+    <string name="ob_self_lead">Ondaero Hub работает на вашем компьютере, Raspberry Pi или NAS. Данные не покидают его.</string>
+    <string name="ob_self_connect">Подключиться к своему серверу</string>
+    <string name="ob_self_connect_about">Хаб уже работает дома или на работе.</string>
+    <string name="ob_self_install">Установить новый сервер</string>
+    <string name="ob_self_install_about">Пошаговая инструкция: Docker, Raspberry Pi или NAS.</string>
 
     <string name="ob_new_step1">На компьютере, который станет хабом, установите Docker и скачайте compose.yaml Ondaero Hub.</string>
     <string name="ob_new_step2">В этой папке запустите его:</string>

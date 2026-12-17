@@ -3,12 +3,25 @@
     <!-- Welcome (first run) -->
     <string name="ob_welcome_title">Welcome to Ondaero</string>
     <string name="ob_welcome_lead">Your tasks and notes on every device.</string>
-    <string name="ob_local">Use on this device only</string>
-    <string name="ob_local_about">Everything stays here. You can connect a hub later.</string>
+    <string name="ob_local">Only on this device</string>
+    <string name="ob_local_about">Everything stays here. You can connect later.</string>
+    <string name="ob_cloud">Ondaero account</string>
+    <string name="ob_cloud_about">Sign in with e-mail. Sync without your own server.</string>
+    <string name="ob_badge_soon">Soon</string>
+    <string name="ob_self">Your own server</string>
+    <string name="ob_self_about">Self-host: Ondaero Hub at home, on a Raspberry Pi or NAS.</string>
+    <string name="ob_badge_self">Self-host</string>
     <string name="ob_join">Join a hub</string>
-    <string name="ob_join_about">Sign in to a hub you or your family already use.</string>
     <string name="ob_new">Set up a new hub</string>
-    <string name="ob_new_about">Run Ondaero Hub on a home server, a Raspberry Pi or a NAS.</string>
+
+    <!-- Ondaero account (cloud, not ready yet) and Your own server -->
+    <string name="ob_cloud_soon">Ondaero\'s cloud is being prepared. Until then, use Ondaero on this device or connect your own server — your tasks can move to the account later.</string>
+    <string name="ob_use_here">Use on this device</string>
+    <string name="ob_self_lead">Ondaero Hub runs on your own computer, Raspberry Pi or NAS. Your data never leaves it.</string>
+    <string name="ob_self_connect">Connect to my server</string>
+    <string name="ob_self_connect_about">The hub is already running at home or at work.</string>
+    <string name="ob_self_install">Install a new server</string>
+    <string name="ob_self_install_about">Step-by-step guide: Docker, Raspberry Pi or NAS.</string>
 
     <!-- A new hub: how to run it -->
     <string name="ob_new_step1">On the computer that will be the hub, install Docker and get Ondaero Hub\'s compose.yaml.</string>

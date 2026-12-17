@@ -79,9 +79,11 @@ class OnboardingTest {
 
     @Test fun backWalksTheFlowInReverse() {
         assertNull(Onboarding.back(Stage.Welcome))
-        assertEquals(Stage.Welcome, Onboarding.back(Stage.NewHub))
+        assertEquals(Stage.Welcome, Onboarding.back(Stage.Cloud))
+        assertEquals(Stage.Welcome, Onboarding.back(Stage.SelfHost))
+        assertEquals(Stage.SelfHost, Onboarding.back(Stage.NewHub))
         assertEquals(Stage.NewHub, Onboarding.back(Stage.Find(fromNewHub = true)))
-        assertEquals(Stage.Welcome, Onboarding.back(Stage.Find()))
+        assertEquals(Stage.SelfHost, Onboarding.back(Stage.Find()))
         assertEquals(Stage.Find(true), Onboarding.back(Stage.Setup(hub), cameFromNewHub = true))
         assertEquals(Stage.Find(false), Onboarding.back(Stage.SignIn(hub)))
         assertEquals(Stage.SignIn(hub), Onboarding.back(Stage.Code(hub, invited = true)))
@@ -93,8 +95,33 @@ class OnboardingTest {
     @Test fun systemBackGoesToThePreviousStep() {
         val back = Onboarding.BackAction.Go(Stage.Find(fromNewHub = true))
         assertEquals(back, Onboarding.onBack(Stage.Setup(hub.copy(setup = true)), cameFromNewHub = true, busy = false, firstRun = true))
-        assertEquals(Onboarding.BackAction.Go(Stage.Welcome), Onboarding.onBack(Stage.NewHub, false, busy = false, firstRun = true))
+        assertEquals(Onboarding.BackAction.Go(Stage.SelfHost), Onboarding.onBack(Stage.NewHub, false, busy = false, firstRun = true))
         assertEquals(Onboarding.BackAction.Go(Stage.SignIn(hub)), Onboarding.onBack(Stage.Code(hub), false, busy = false, firstRun = false))
+    }
+
+    @Test fun theNewScreensGoBackToWelcomeEvenOnTheFirstRun() {
+        for (firstRun in listOf(true, false)) {
+            assertEquals(Onboarding.BackAction.Go(Stage.Welcome), Onboarding.onBack(Stage.Cloud, false, busy = false, firstRun = firstRun))
+            assertEquals(Onboarding.BackAction.Go(Stage.Welcome), Onboarding.onBack(Stage.SelfHost, false, busy = false, firstRun = firstRun))
+        }
+        assertTrue(Onboarding.showsBack(Stage.Cloud, busy = false))
+        assertTrue(Onboarding.showsBack(Stage.SelfHost, busy = false))
+    }
+
+    @Test fun selfHostLeadsBackThroughItsOwnScreen() {
+        // Your own server → Connect to my server → Find your hub, and Back the same way.
+        assertEquals(Stage.SelfHost, Onboarding.back(Stage.Find()))
+        // Your own server → Install a new server → the guide → Find your hub, and Back the same way.
+        assertEquals(Stage.NewHub, Onboarding.back(Stage.Find(fromNewHub = true)))
+        assertEquals(Stage.SelfHost, Onboarding.back(Stage.NewHub))
+        assertEquals(Stage.Welcome, Onboarding.back(Stage.SelfHost))
+    }
+
+    @Test fun theAccountCardWaitsForTheCloud() {
+        assertFalse(Onboarding.CLOUD_READY)
+        assertEquals(Stage.Cloud, Onboarding.cloudCard())
+        assertEquals("hub.ondaero.com", Onboarding.CLOUD_HUB)
+        assertEquals(443, Onboarding.CLOUD_PORT)
     }
 
     @Test fun welcomeLeavesOnTheFirstRunAndClosesWhenReopened() {

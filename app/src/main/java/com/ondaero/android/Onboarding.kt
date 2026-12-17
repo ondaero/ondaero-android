@@ -15,6 +15,23 @@ object Onboarding {
     fun showWelcome(configured: Boolean, chose: Boolean, keptFromHub: Boolean): Boolean =
         !configured && !chose && !keptFromHub
 
+    /** Ondaero's own hub (the "Ondaero account" card): a public address with a normal, system-trusted certificate. */
+    const val CLOUD_HUB = "hub.ondaero.com"
+    const val CLOUD_PORT = 443
+
+    /**
+     * Whether the cloud is open. Until then the "Ondaero account" card has the "Soon" badge and leads to [Stage.Cloud].
+     *
+     * TODO(cloud): when true, the card should go straight to e-mail sign-in ([Stage.Email]) against [CLOUD_HUB] with
+     * no hub step (no discovery, address or fingerprint). That needs the cloud's certificate validated by the system's
+     * roots instead of pinned: today [Joining] and sync pin the certificate first seen, so [Trust] and the saved hub
+     * need a "system-trusted" mode first, and Back from that e-mail step must lead to Welcome, not to signing in.
+     */
+    const val CLOUD_READY = false
+
+    /** Where Welcome's "Ondaero account" card leads. TODO(cloud): the e-mail sign-in once [CLOUD_READY], see there. */
+    fun cloudCard(): Stage = Stage.Cloud
+
     /** A hub to set up or sign in to: found on this network, typed, or from a link. */
     data class Target(
         val name: String,
@@ -47,8 +64,12 @@ object Onboarding {
 
     /** Where the person is in getting started. */
     sealed interface Stage {
-        /** The three choices. */
+        /** The three choices: only on this device, an Ondaero account, one's own server. */
         data object Welcome : Stage
+        /** The Ondaero account while the cloud is not open yet: use on this device or one's own server instead. */
+        data object Cloud : Stage
+        /** One's own server: connect to a running hub, or install a new one. */
+        data object SelfHost : Stage
         /** How to run a hub of one's own, before finding it. */
         data object NewHub : Stage
         /** Hubs on this network, an address, a QR code. [fromNewHub]: Back goes to the steps. */
@@ -77,8 +98,9 @@ object Onboarding {
     /** One step back; null at Welcome (or a stage that is not left by Back). */
     fun back(stage: Stage, cameFromNewHub: Boolean = false): Stage? = when (stage) {
         Stage.Welcome -> null
-        Stage.NewHub -> Stage.Welcome
-        is Stage.Find -> if (stage.fromNewHub) Stage.NewHub else Stage.Welcome
+        Stage.Cloud, Stage.SelfHost -> Stage.Welcome
+        Stage.NewHub -> Stage.SelfHost
+        is Stage.Find -> if (stage.fromNewHub) Stage.NewHub else Stage.SelfHost
         is Stage.Setup, is Stage.SignIn -> Stage.Find(cameFromNewHub)
         is Stage.Code -> if (stage.hub.setup) Stage.Setup(stage.hub) else Stage.SignIn(stage.hub)
         is Stage.Email -> if (stage.sentTo != null) stage.copy(sentTo = null) else Stage.SignIn(stage.hub)
