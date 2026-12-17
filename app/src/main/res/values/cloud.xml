@@ -32,4 +32,8 @@
     <string name="account_problem_not_cloud">This address isn\'t an Ondaero cloud hub.</string>
     <string name="account_problem_busy">Ondaero can\'t send more codes right now. Try again later.</string>
     <string name="account_problem_other_hub">Tasks from your previous hub or account are kept on this phone. Clear them first, or sign in to that same account.</string>
+    <!-- A signed-in device of the account: a new sign-in -->
+    <string name="account_signed_in_title">New sign-in to your Ondaero account</string>
+    <string name="account_signed_in_text">%1$s signed in. Not you? Remove it in Settings → Devices.</string>
+    <string name="account_signed_in_recovery">%1$s signed in with a new e-mail code, without approval. Not you? Remove it in Settings → Devices.</string>
 </resources>

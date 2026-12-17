@@ -371,7 +371,8 @@ fun JoinPrompt() {
                 Text(request.check.chunked(3).joinToString(" "),
                     style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 40.sp),
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                if (request.people.isNotEmpty()) {
+                // On a cloud hub the device is always the account's own: nobody to choose.
+                if (request.people.isNotEmpty() && !Hub.isCloud(context)) {
                     Spacer(Modifier.height(16.dp))
                     Text(stringResource(R.string.join_whose), color = palette.secondary)
                     val label = when (owner) {

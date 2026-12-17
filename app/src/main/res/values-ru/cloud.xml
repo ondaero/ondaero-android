@@ -30,4 +30,7 @@
     <string name="account_problem_not_cloud">По этому адресу нет облака Ondaero.</string>
     <string name="account_problem_busy">Ondaero сейчас не может отправить больше кодов. Попробуйте позже.</string>
     <string name="account_problem_other_hub">На телефоне хранятся задачи прежнего хаба или аккаунта. Сначала очистите их или войдите в тот же аккаунт.</string>
+    <string name="account_signed_in_title">Новый вход в ваш аккаунт Ondaero</string>
+    <string name="account_signed_in_text">Вошло устройство %1$s. Не вы? Удалите его в Настройки → Устройства.</string>
+    <string name="account_signed_in_recovery">Устройство %1$s вошло по новому коду из письма, без подтверждения. Не вы? Удалите его в Настройки → Устройства.</string>
 </resources>

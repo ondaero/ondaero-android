@@ -73,6 +73,7 @@ class LinkService : Service() {
         Sync.onCommand = { name, args -> main.post { asked(name, args) } }
         Sync.onNote = { title, text -> main.post { Shade.note(this, title, text) } }
         Sync.onJoin = { request -> main.post { Shade.joinAsk(this, request) } }
+        Sync.onSignedIn = { news -> main.post { Shade.signedIn(this, news) } }
         // The look travels between the person's phones in the shared settings.
         LookStore.onChange = { Sync.setShared("look", it) }
         scope.launch {

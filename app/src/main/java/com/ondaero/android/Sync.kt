@@ -165,6 +165,9 @@ object Sync {
     /** A device asks to join: told so the phone can ask the person even when the app is closed. */
     @Volatile var onJoin: ((JoinRequest) -> Unit)? = null
 
+    /** A new device signed in to this phone's Ondaero account. */
+    @Volatile var onSignedIn: ((SignedIn) -> Unit)? = null
+
     /** Commands already run, by id: one delivered twice runs once. */
     private val done = LinkedHashSet<String>()
 
@@ -553,7 +556,11 @@ object Sync {
             }
             "device_signed_in" -> {
                 val device = message.optJSONObject("device")?.optString("name") ?: message.optString("device")
-                _signedIn.value = SignedIn(device, message.optString("person_name"), message.optString("via"))
+                val news = SignedIn(device, message.optString("person_name"), message.optString("via"),
+                    message.optJSONObject("device")?.optString("platform").orEmpty())
+                _signedIn.value = news
+                // An Ondaero account: every new sign-in is a security notice, told even with the app closed.
+                if (Hub.isCloud(app)) onSignedIn?.invoke(news)
             }
             "me" -> readMe(message)
             "join_request" -> {
@@ -1565,8 +1572,11 @@ object Sync {
     /** Whether this person's name and e-mail can be changed here: the hub says `profile`, or told `me.email`. */
     fun profileEditable(): Boolean = _me.value?.profile == true || _capabilities.value?.profile == true
 
-    /** A new device was let in at once (an e-mailed code or a person invite): told to owner devices. */
-    data class SignedIn(val device: String, val person: String, val via: String)
+    /**
+     * A new device came in: told to owner devices (an e-mailed code or a person invite), and on a cloud hub to every
+     * device of the account (`via` `email`, `approved` or `recovery`).
+     */
+    data class SignedIn(val device: String, val person: String, val via: String, val platform: String = "")
 
     private val _signedIn = MutableStateFlow<SignedIn?>(null)
     val signedIn: StateFlow<SignedIn?> = _signedIn
