@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ondaero.android
+
+import android.content.Context
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+/**
+ * An Ondaero account on a cloud hub (hub docs/protocol.md, "A cloud hub"): `POST /v1/email-code` mails six digits,
+ * `POST /v1/email-signin` with their proof (bound to the hub's origin, [Cloud.binding]) lets a first device in at
+ * once, or makes a new device of an account wait for "Allow" on one of its devices (`GET /v1/joins/<id>`). With no
+ * device to allow it, a fresh code with `recover: true` lets it in a day after the first wait.
+ */
+object Account {
+    private val json = "application/json".toMediaType()
+
+    enum class Problem { WrongCode, TooManyTries, SignupClosed, Disabled, TooManyDevices, NotReached, NotCloud, Busy, OtherHub }
+
+    /** What a cloud hub says of itself (`/v1/info`). */
+    data class Info(val name: String, val cloud: Boolean, val signup: Boolean, val url: String?)
+
+    fun info(json: JSONObject): Info? {
+        if (json.optInt("ondaero") != 1) return null
+        return Info(json.optString("name").ifBlank { "Ondaero" }, json.optBoolean("cloud"), json.optBoolean("signup"),
+            json.optString("url").ifBlank { null })
+    }
+
+    /** What a sign-in, or a wait for it, came to. */
+    sealed interface Answer {
+        /** In: this device's token, given once. */
+        data class In(
+            val token: String, val deviceId: String, val personId: String, val created: Boolean, val role: String,
+            val hubName: String,
+        ) : Answer
+
+        /** The account has devices: one of them says yes, comparing [check]. */
+        data class Waiting(val joinId: String, val check: String, val expiresIn: Int, val recoverAfterMs: Long) : Answer
+
+        /** Still waiting (`GET /v1/joins`). */
+        data object Pending : Answer
+
+        /** Refused on one of the account's devices. */
+        data object Denied : Answer
+
+        /** Nobody answered in time (the request is gone at the hub). */
+        data object Expired : Answer
+
+        data class Failed(val problem: Problem) : Answer
+    }
+
+    private fun body(text: String): JSONObject? = runCatching { JSONObject(text) }.getOrNull()
+
+    private fun admitted(answer: JSONObject): Answer {
+        val token = answer.optString("token").ifEmpty { return Answer.Failed(Problem.NotReached) }
+        return Answer.In(
+            token,
+            answer.optString("device_id").ifEmpty { answer.optJSONObject("device")?.optString("id").orEmpty() },
+            answer.optString("person_id"),
+            answer.optBoolean("created"),
+            answer.optJSONObject("device")?.optString("role")?.ifEmpty { null } ?: "owner",
+            answer.optJSONObject("server")?.optString("name")?.ifBlank { null } ?: "Ondaero",
+        )
+    }
+
+    /**
+     * `POST /v1/email-signin`'s answer. The hub's errors are plain text: 403 is a wrong or expired code unless it says
+     * sign-up is closed or the account is disabled.
+     */
+    fun signInAnswer(status: Int, text: String): Answer = when (status) {
+        200 -> {
+            val answer = body(text)
+            when (answer?.optString("status")) {
+                "approved" -> admitted(answer)
+                "pending" -> answer.optString("join").ifEmpty { null }?.let { join ->
+                    Answer.Waiting(join, answer.optString("check"), answer.optInt("expires_in", 300),
+                        answer.optLong("recover_after_ms"))
+                } ?: Answer.Failed(Problem.NotReached)
+                else -> Answer.Failed(Problem.NotReached)
+            }
+        }
+        403 -> {
+            val said = text.lowercase(Locale.ROOT)
+            Answer.Failed(when {
+                "sign-up" in said || "signup" in said -> Problem.SignupClosed
+                "disabled" in said -> Problem.Disabled
+                else -> Problem.WrongCode
+            })
+        }
+        429 -> Answer.Failed(Problem.TooManyTries)
+        409 -> Answer.Failed(Problem.TooManyDevices)
+        404 -> Answer.Failed(Problem.NotCloud)
+        else -> Answer.Failed(Problem.NotReached)
+    }
+
+    /** `GET /v1/joins/<id>`'s answer while a new device of the account waits. */
+    fun waitAnswer(status: Int, text: String): Answer = when (status) {
+        404 -> Answer.Expired
+        200 -> {
+            val answer = body(text)
+            when (answer?.optString("status")) {
+                "approved" -> admitted(answer)
+                "denied" -> Answer.Denied
+                else -> Answer.Pending
+            }
+        }
+        else -> Answer.Pending
+    }
+
+    enum class Mailed { Sent, TooMany, Busy, NotReached }
+
+    /** `POST /v1/email-code`: the same 202 for any address; 429 for a client asking too often, 503 while the hub is at its hourly most. */
+    fun mailedAnswer(status: Int): Mailed = when {
+        status in 200..299 -> Mailed.Sent
+        status == 429 -> Mailed.TooMany
+        status == 503 -> Mailed.Busy
+        else -> Mailed.NotReached
+    }
+
+    /** The e-mailed code: six digits, however typed ("123 456", "123-456"). */
+    fun code(text: String): String? = text.filter { it.isDigit() }.takeIf { it.length == 6 && text.none { c -> c.isLetter() } }
+
+    /** A day after the first wait, a fresh code lets the device in without a yes. */
+    fun recoverable(nowMs: Long, recoverAfterMs: Long): Boolean = recoverAfterMs > 0 && nowMs >= recoverAfterMs
+
+    /** Whether to sign in now, given what this phone keeps from an earlier hub or account. */
+    enum class Rejoin { Fresh, Same, ClearFirst, Paired }
+
+    fun rejoin(configured: Boolean, previousFingerprint: String?, unknownPrevious: Boolean,
+        previousCloud: Pair<String, String>?, origin: String, email: String): Rejoin = when {
+        configured -> Rejoin.Paired
+        previousCloud != null -> if (previousCloud.first == origin && previousCloud.second.equals(email, ignoreCase = true))
+            Rejoin.Same else Rejoin.ClearFirst
+        previousFingerprint != null || unknownPrevious -> Rejoin.ClearFirst
+        else -> Rejoin.Fresh
+    }
+
+    fun rejoin(context: Context, origin: String, email: String): Rejoin = rejoin(Hub.configured(context),
+        Hub.previousFingerprint(context), Hub.unknownPrevious(context), Hub.previousCloud(context), origin, email)
+
+    // The network. Blocking.
+
+    /** A client for [origin], only if this build may reach it (https, or plain http as [Cloud.plainAllowed] says). */
+    private fun client(context: Context, origin: String): OkHttpClient? {
+        if (Cloud.origin(origin, BuildConfig.DEBUG, CloudSettings.allowLan(context)) != origin) return null
+        return Trust.system(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS))
+    }
+
+    fun info(context: Context, origin: String): Info? {
+        val client = client(context, origin) ?: return null
+        return runCatching {
+            client.newCall(Request.Builder().url("$origin/v1/info").build()).execute().use { response ->
+                if (!response.isSuccessful) null else info(JSONObject(response.body?.string().orEmpty()))
+            }
+        }.getOrNull()
+    }
+
+    fun emailCode(context: Context, origin: String, email: String): Mailed {
+        val client = client(context, origin) ?: return Mailed.NotReached
+        val mail = Onboarding.email(email) ?: return Mailed.NotReached
+        return runCatching {
+            client.newCall(Request.Builder().url("$origin/v1/email-code")
+                .post(JSONObject().put("email", mail).toString().toRequestBody(json)).build())
+                .execute().use { mailedAnswer(it.code) }
+        }.getOrDefault(Mailed.NotReached)
+    }
+
+    /** Signs in with the e-mailed [code]: in at once, or waiting for a yes. [recover]: after a day without one. */
+    fun signIn(context: Context, origin: String, info: Info, email: String, code: String, recover: Boolean): Answer {
+        val client = client(context, origin) ?: return Answer.Failed(Problem.NotReached)
+        val mail = Onboarding.email(email) ?: return Answer.Failed(Problem.WrongCode)
+        val digits = code(code) ?: return Answer.Failed(Problem.WrongCode)
+        val payload = JSONObject()
+            .put("email", mail)
+            .put("proof", Joining.proof(digits, Cloud.binding(origin, info.url, BuildConfig.DEBUG)))
+            .put("name", Hub.deviceName(context))
+            .put("kind", "phone")
+            .put("platform", Hub.platform())
+            .put("app_version", Hub.appVersion(context))
+            .put("tz", TimeZone.getDefault().id)
+        if (recover) payload.put("recover", true)
+        return runCatching {
+            client.newCall(Request.Builder().url("$origin/v1/email-signin").post(payload.toString().toRequestBody(json)).build())
+                .execute().use { signInAnswer(it.code, it.body?.string().orEmpty()) }
+        }.getOrDefault(Answer.Failed(Problem.NotReached))
+    }
+
+    /** Waits up to 25 s for the account's devices to answer. */
+    fun waitFor(context: Context, origin: String, joinId: String): Answer {
+        val client = client(context, origin) ?: return Answer.Failed(Problem.NotReached)
+        return runCatching {
+            client.newCall(Request.Builder().url("$origin/v1/joins/$joinId?wait=25").build()).execute()
+                .use { waitAnswer(it.code, it.body?.string().orEmpty()) }
+        }.getOrDefault(Answer.Failed(Problem.NotReached))
+    }
+
+    /** In: the hub and this phone's token are kept; the phone's own tasks wait for the question (a fresh start only). */
+    fun keep(context: Context, origin: String, email: String, answer: Answer.In) {
+        val rejoin = rejoin(context, origin, email)
+        Sync.holdLocal(context, rejoin == Rejoin.Fresh)
+        Hub.keepCloud(context, origin, answer.hubName, answer.token, answer.role, Onboarding.email(email) ?: email)
+    }
+}

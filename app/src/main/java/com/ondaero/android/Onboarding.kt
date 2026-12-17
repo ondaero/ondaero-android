@@ -27,8 +27,8 @@ object Onboarding {
      */
     val CLOUD_READY: Boolean = BuildConfig.CLOUD_READY
 
-    /** Where Welcome's "Ondaero account" card leads. */
-    fun cloudCard(): Stage = Stage.Cloud
+    /** Where Welcome's "Ondaero account" card leads: the e-mail sign-in once the cloud is [ready], else "soon". */
+    fun cloudCard(ready: Boolean = CLOUD_READY): Stage = if (ready) Stage.AccountEmail() else Stage.Cloud
 
     /** A hub to set up or sign in to: found on this network, typed, or from a link. */
     data class Target(
@@ -80,11 +80,22 @@ object Onboarding {
         data class Code(val hub: Target, val invited: Boolean = false) : Stage
         /** Sign-in by e-mail: the address first, then the code mailed to it. */
         data class Email(val hub: Target, val sentTo: String? = null) : Stage
+        /**
+         * The Ondaero account: the e-mail ([typed] as it was left), then the six digits mailed to it ([sentTo]).
+         * [recover]: a new device of the account that nobody allowed signs in with a fresh code, a day after it asked.
+         */
+        data class AccountEmail(val sentTo: String? = null, val recover: Boolean = false, val typed: String = "") : Stage
+        /** A new device of the account waits for "Allow" on one of its devices; [ended] once refused or out of time. */
+        data class AccountWait(
+            val email: String, val check: String, val joinId: String, val recoverAfterMs: Long, val ended: WaitEnd? = null,
+        ) : Stage
         /** Joined: what to do with the tasks made here before. */
         data class Done(val hubName: String, val localTasks: Int) : Stage
     }
 
     enum class Choice { DeviceCode, Email, Invited }
+
+    enum class WaitEnd { Denied, Expired }
 
     /** How to sign in to [hub]: by e-mail only when it says it can mail (an older hub never does). */
     fun choices(hub: Target): List<Choice> =
@@ -102,6 +113,8 @@ object Onboarding {
         is Stage.Setup, is Stage.SignIn -> Stage.Find(cameFromNewHub)
         is Stage.Code -> if (stage.hub.setup) Stage.Setup(stage.hub) else Stage.SignIn(stage.hub)
         is Stage.Email -> if (stage.sentTo != null) stage.copy(sentTo = null) else Stage.SignIn(stage.hub)
+        is Stage.AccountEmail -> if (stage.sentTo != null) stage.copy(sentTo = null, typed = stage.sentTo) else Stage.Welcome
+        is Stage.AccountWait -> Stage.AccountEmail(typed = stage.email)
         is Stage.Done -> null
     }
 
@@ -149,6 +162,9 @@ object Onboarding {
 
     /** A code from another device or an invite: 12 letters (or a link that holds one). */
     fun deviceCodeReady(code: String) = Joining.normal(code).length >= 12
+
+    /** An Ondaero account's e-mailed code: six digits. */
+    fun accountCodeReady(code: String) = Account.code(code) != null
 
     /** The e-mailed code: 8 letters (`XXXX-XXXX`). */
     fun emailCodeReady(code: String) = Joining.normal(code).length == 8

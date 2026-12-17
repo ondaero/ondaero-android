@@ -2,6 +2,7 @@
 package com.ondaero.android.ui
 
 import android.content.Intent
+import android.text.format.DateUtils
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -57,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.ondaero.android.Account
+import com.ondaero.android.CloudSettings
 import com.ondaero.android.Hub
 import com.ondaero.android.HubEndpoint
 import com.ondaero.android.Joining
@@ -89,6 +93,7 @@ import com.ondaero.android.R
 import com.ondaero.android.Sync
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -186,6 +191,18 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
                 val email = stage as? Stage.Email ?: now
                 EmailSignIn(padding, email, titleBack, step, problem, sent = { stage = email.copy(sentTo = it) }) { join(it) }
             }
+            is Stage.AccountEmail -> {
+                // The stage changes as the code is mailed (sentTo); the one shown is always the latest.
+                val account = stage as? Stage.AccountEmail ?: now
+                AccountSignIn(padding, account, titleBack, sent = { stage = account.copy(sentTo = it) },
+                    waiting = { go(it) }, joined = { joined() })
+            }
+            is Stage.AccountWait -> {
+                val wait = stage as? Stage.AccountWait ?: now
+                AccountWaiting(padding, wait, titleBack, ended = { stage = wait.copy(ended = it) }, joined = { joined() },
+                    again = { go(Stage.AccountEmail(typed = wait.email)) },
+                    recover = { go(Stage.AccountEmail(typed = wait.email, recover = true)) })
+            }
             is Stage.Done -> Joined(padding, now, close)
         }
     }
@@ -236,6 +253,8 @@ private fun InlineError(text: String) {
 @Composable
 private fun Welcome(padding: PaddingValues, go: (Stage) -> Unit, useHere: () -> Unit) {
     val palette = LocalPalette.current
+    val context = LocalContext.current
+    val cloudReady = remember { CloudSettings.ready(context) }
     StepScreen(padding, title = null, back = null) {
         Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             AppLogo()
@@ -249,8 +268,8 @@ private fun Welcome(padding: PaddingValues, go: (Stage) -> Unit, useHere: () -> 
         ChoiceCard(Icons.Rounded.PhoneAndroid, stringResource(R.string.ob_local), stringResource(R.string.ob_local_about),
             onClick = useHere)
         ChoiceCard(Icons.Rounded.Cloud, stringResource(R.string.ob_cloud), stringResource(R.string.ob_cloud_about),
-            badge = if (Onboarding.CLOUD_READY) null else stringResource(R.string.ob_badge_soon), soon = true) {
-            go(Onboarding.cloudCard())
+            badge = if (cloudReady) null else stringResource(R.string.ob_badge_soon), soon = true) {
+            go(Onboarding.cloudCard(cloudReady))
         }
         ChoiceCard(Icons.Rounded.Dns, stringResource(R.string.ob_self), stringResource(R.string.ob_self_about),
             prominent = true, badge = stringResource(R.string.ob_badge_self)) { go(Stage.SelfHost) }
@@ -681,6 +700,226 @@ private fun EmailSignIn(padding: PaddingValues, stage: Stage.Email, back: (() ->
         }
     }
 }
+
+// Ondaero account: the e-mail, the six digits mailed to it, and in
+
+/**
+ * Signing in to an Ondaero account ([CloudSettings.origin]): the e-mail, then the six-digit code mailed to it. A first
+ * device is in at once; a new device of an account with devices goes on to wait for a yes ([AccountWaiting]).
+ */
+@Composable
+private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, back: (() -> Unit)?, sent: (String) -> Unit,
+    waiting: (Stage.AccountWait) -> Unit, joined: () -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val origin = remember { CloudSettings.origin(context) }
+    var info by remember { mutableStateOf<Account.Info?>(null) }
+    var email by remember { mutableStateOf(stage.sentTo ?: stage.typed) }
+    // The code stays in memory only.
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Account.Problem?>(null) }
+    var note by remember { mutableStateOf<Int?>(null) }
+    var clearing by remember { mutableStateOf(false) }
+    val title = stringResource(R.string.ob_cloud)
+    if (busy && stage.sentTo != null) { Waiting(padding, title, Joining.Step.Connecting, stage.sentTo); return }
+
+    suspend fun known(): Account.Info? =
+        info ?: withContext(Dispatchers.IO) { Account.info(context, origin) }.also { info = it }
+
+    fun send(to: String) {
+        if (busy) return
+        val mail = Onboarding.email(to) ?: run { note = R.string.ob_email_invalid; return }
+        problem = null
+        note = null
+        if (Account.rejoin(context, origin, mail) == Account.Rejoin.ClearFirst) { problem = Account.Problem.OtherHub; return }
+        busy = true
+        scope.launch {
+            val hub = known()
+            when {
+                hub == null -> problem = Account.Problem.NotReached
+                !hub.cloud -> problem = Account.Problem.NotCloud
+                else -> when (withContext(Dispatchers.IO) { Account.emailCode(context, origin, mail) }) {
+                    Account.Mailed.Sent -> { code = ""; sent(mail) }
+                    Account.Mailed.TooMany -> note = R.string.account_email_too_many
+                    Account.Mailed.Busy -> problem = Account.Problem.Busy
+                    Account.Mailed.NotReached -> problem = Account.Problem.NotReached
+                }
+            }
+            busy = false
+        }
+    }
+
+    fun signIn(to: String) {
+        if (busy || !Onboarding.accountCodeReady(code)) return
+        problem = null
+        note = null
+        busy = true
+        scope.launch {
+            val hub = known()
+            val answer = if (hub == null) Account.Answer.Failed(Account.Problem.NotReached)
+                else withContext(Dispatchers.IO) { Account.signIn(context, origin, hub, to, code, stage.recover) }
+            busy = false
+            when (answer) {
+                is Account.Answer.In -> {
+                    withContext(Dispatchers.IO) { Account.keep(context, origin, to, answer) }
+                    joined()
+                }
+                is Account.Answer.Waiting -> waiting(Stage.AccountWait(to, answer.check, answer.joinId, answer.recoverAfterMs))
+                is Account.Answer.Failed -> {
+                    problem = answer.problem
+                    if (answer.problem == Account.Problem.WrongCode) code = ""
+                }
+                else -> problem = Account.Problem.NotReached
+            }
+        }
+    }
+
+    val sentTo = stage.sentTo
+    StepScreen(padding, title, back, subtitle = sentTo, bottom = {
+        if (sentTo == null) {
+            PrimaryButton(stringResource(if (busy) R.string.ob_checking else R.string.ob_email_send),
+                Onboarding.email(email) != null && !busy) { send(email) }
+        } else {
+            val ready = Onboarding.accountCodeReady(code)
+            PrimaryButton(stringResource(R.string.account_sign_in), ready) { if (ready) signIn(sentTo) }
+        }
+    }) {
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconTile(Icons.Rounded.Cloud, palette.accent, 64.dp)
+        }
+        GlassCard {
+            if (sentTo == null) {
+                Text(stringResource(if (stage.recover) R.string.account_recover_lead else R.string.account_lead),
+                    style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Field(stringResource(R.string.ob_email_label), email, { email = it; note = null; problem = null },
+                    keyboard = KeyboardType.Email)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(Icons.Rounded.MarkEmailRead, palette.good)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.account_code_sent, sentTo), style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(4.dp))
+                Field(stringResource(R.string.account_code_label), code,
+                    { typed -> code = typed.filter { it.isDigit() || it == ' ' || it == '-' }.take(8); problem = null },
+                    keyboard = KeyboardType.Number)
+                // Sign-up closed: an address with no account gets no code (the hub says the same for any address).
+                if (info?.signup == false) {
+                    Text(stringResource(R.string.account_signup_soon), style = MaterialTheme.typography.bodySmall,
+                        color = palette.secondary, modifier = Modifier.padding(start = 4.dp))
+                }
+            }
+            note?.let { InlineError(stringResource(it)) }
+            problem?.let { InlineError(accountProblemText(it)) }
+            if (problem == Account.Problem.OtherHub) {
+                TextButton(onClick = { clearing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.own_hub_clear_previous), color = palette.danger)
+                }
+            }
+            if (sentTo != null) {
+                TextButton(onClick = { send(sentTo) }, enabled = !busy) { Text(stringResource(R.string.account_code_again)) }
+            }
+        }
+    }
+    if (clearing) ClearPreviousDialog(dismiss = { clearing = false }) {
+        clearing = false
+        problem = null
+    }
+}
+
+/**
+ * A new device of the account, waiting for "Allow" on one of its devices (the same request and number as a self-hosted
+ * hub's join). Refused or out of time: try again with a new code. No device to say yes: a day after the first wait, a
+ * fresh code lets it in ([Stage.AccountEmail.recover]).
+ */
+@Composable
+private fun AccountWaiting(padding: PaddingValues, stage: Stage.AccountWait, back: (() -> Unit)?,
+    ended: (Onboarding.WaitEnd) -> Unit, joined: () -> Unit, again: () -> Unit, recover: () -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val origin = remember { CloudSettings.origin(context) }
+    var problem by remember { mutableStateOf<Account.Problem?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (stage.ended == null) LaunchedEffect(stage.joinId) {
+        while (true) {
+            val started = System.currentTimeMillis()
+            val answer = withContext(Dispatchers.IO) { Account.waitFor(context, origin, stage.joinId) }
+            now = System.currentTimeMillis()
+            when (answer) {
+                is Account.Answer.In -> {
+                    withContext(Dispatchers.IO) { Account.keep(context, origin, stage.email, answer) }
+                    joined()
+                    return@LaunchedEffect
+                }
+                Account.Answer.Denied -> { ended(Onboarding.WaitEnd.Denied); return@LaunchedEffect }
+                Account.Answer.Expired -> { ended(Onboarding.WaitEnd.Expired); return@LaunchedEffect }
+                is Account.Answer.Failed -> problem = answer.problem
+                else -> problem = null
+            }
+            // The hub holds each ask up to 25 s; a quick answer (or none) waits a little before the next.
+            if (System.currentTimeMillis() - started < 2000) delay(2000)
+        }
+    }
+    StepScreen(padding, stringResource(R.string.ob_cloud), back, subtitle = stage.email, bottom = {
+        if (stage.ended != null) PrimaryButton(stringResource(R.string.account_try_again), onClick = again)
+    }) {
+        Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            when (stage.ended) {
+                null -> {
+                    Text(stringResource(R.string.account_wait_title), style = MaterialTheme.typography.titleLarge,
+                        textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.account_wait_hint), color = palette.secondary, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(20.dp))
+                    Text(Onboarding.check(stage.check),
+                        style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace),
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(24.dp))
+                    CircularProgressIndicator(Modifier.size(28.dp), color = palette.accent, strokeWidth = 3.dp)
+                    problem?.let { Spacer(Modifier.height(12.dp)); InlineError(accountProblemText(it)) }
+                }
+                else -> {
+                    Icon(Icons.Rounded.Refresh, null, tint = palette.secondary, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(if (stage.ended == Onboarding.WaitEnd.Denied) R.string.account_wait_denied
+                        else R.string.account_wait_expired), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                }
+            }
+        }
+        if (stage.recoverAfterMs > 0) {
+            GlassCard {
+                if (Account.recoverable(now, stage.recoverAfterMs)) {
+                    Text(stringResource(R.string.account_recover_now), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = recover) { Text(stringResource(R.string.account_recover)) }
+                } else {
+                    val at = DateUtils.formatDateTime(context, stage.recoverAfterMs,
+                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY)
+                    Text(stringResource(R.string.account_recover_later, at), style = MaterialTheme.typography.bodyMedium,
+                        color = palette.secondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun accountProblemText(problem: Account.Problem): String = stringResource(
+    when (problem) {
+        Account.Problem.WrongCode -> R.string.account_problem_wrong_code
+        Account.Problem.TooManyTries -> R.string.account_problem_too_many
+        Account.Problem.SignupClosed -> R.string.account_problem_signup_closed
+        Account.Problem.Disabled -> R.string.account_problem_disabled
+        Account.Problem.TooManyDevices -> R.string.account_problem_too_many_devices
+        Account.Problem.NotReached -> R.string.account_problem_not_reached
+        Account.Problem.NotCloud -> R.string.account_problem_not_cloud
+        Account.Problem.Busy -> R.string.account_problem_busy
+        Account.Problem.OtherHub -> R.string.account_problem_other_hub
+    }
+)
 
 /** Waiting on the hub, or on the other device: the six digits to compare, large, while it decides. */
 @Composable

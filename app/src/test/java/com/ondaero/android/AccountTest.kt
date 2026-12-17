@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ondaero.android
+
+import com.ondaero.android.Onboarding.Stage
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AccountTest {
+    private val origin = "https://hub.ondaero.com"
+
+    // Onboarding navigation
+
+    @Test fun theAccountCardSignsInOnlyOnceTheCloudIsReady() {
+        assertEquals(Stage.Cloud, Onboarding.cloudCard(ready = false))
+        assertEquals(Stage.AccountEmail(), Onboarding.cloudCard(ready = true))
+        assertEquals(Stage.Cloud, Onboarding.cloudCard())
+    }
+
+    @Test fun backFromTheAccountSteps() {
+        assertEquals(Stage.Welcome, Onboarding.back(Stage.AccountEmail()))
+        // From the code to the e-mail, kept as typed (and still a recovery if it was one).
+        assertEquals(Stage.AccountEmail(typed = "me@example.com"), Onboarding.back(Stage.AccountEmail(sentTo = "me@example.com")))
+        assertEquals(Stage.AccountEmail(typed = "me@example.com", recover = true),
+            Onboarding.back(Stage.AccountEmail(sentTo = "me@example.com", recover = true)))
+        val wait = Stage.AccountWait("me@example.com", "123456", "j", 0)
+        assertEquals(Stage.AccountEmail(typed = "me@example.com"), Onboarding.back(wait))
+        assertEquals(Onboarding.BackAction.Go(Stage.Welcome), Onboarding.onBack(Stage.AccountEmail(), false, busy = false, firstRun = true))
+        assertTrue(Onboarding.showsBack(wait, busy = false))
+    }
+
+    @Test fun theCodeIsSixDigits() {
+        assertEquals("123456", Account.code("123 456"))
+        assertEquals("123456", Account.code("123-456"))
+        assertNull(Account.code("12345"))
+        assertNull(Account.code("1234567"))
+        assertNull(Account.code("ABCD-EFGH"))
+        assertTrue(Onboarding.accountCodeReady(" 123456 "))
+        assertFalse(Onboarding.accountCodeReady("12 34"))
+    }
+
+    // What the hub answers
+
+    @Test fun cloudInfoIsRead() {
+        val info = Account.info(JSONObject("""{"ondaero":1,"protocol":3,"version":"0.11.0","name":"Ondaero","cloud":true,
+            "signup":false,"url":"https://hub.ondaero.com","port":47801,"fingerprint":"","setup":false,"email_signin":true}"""))!!
+        assertEquals(Account.Info("Ondaero", cloud = true, signup = false, url = "https://hub.ondaero.com"), info)
+        assertFalse(Account.info(JSONObject("""{"ondaero":1,"name":"Home","fingerprint":"ab"}"""))!!.cloud)
+        assertNull(Account.info(JSONObject("{}")))
+    }
+
+    @Test fun aFirstDeviceIsInAtOnce() {
+        val answer = Account.signInAnswer(200, """{"status":"approved","token":"odd_1","device_id":"d1","person_id":"p1",
+            "created":true,"device":{"id":"d1","role":"owner"},"server":{"name":"Ondaero","url":"https://hub.ondaero.com"}}""")
+        assertEquals(Account.Answer.In("odd_1", "d1", "p1", created = true, role = "owner", hubName = "Ondaero"), answer)
+    }
+
+    @Test fun aNewDeviceOfAnAccountWaits() {
+        val answer = Account.signInAnswer(200, """{"status":"pending","join":"j1","check":"042137","expires_in":300,
+            "person_id":"p1","created":false,"recover_after_ms":1766102400000}""")
+        assertEquals(Account.Answer.Waiting("j1", "042137", 300, 1766102400000), answer)
+    }
+
+    @Test fun signInRefusalsAreTold() {
+        assertEquals(Account.Answer.Failed(Account.Problem.WrongCode), Account.signInAnswer(403, "wrong or expired code"))
+        assertEquals(Account.Answer.Failed(Account.Problem.SignupClosed), Account.signInAnswer(403, "sign-up is closed"))
+        assertEquals(Account.Answer.Failed(Account.Problem.Disabled), Account.signInAnswer(403, "this account is disabled"))
+        assertEquals(Account.Answer.Failed(Account.Problem.TooManyTries),
+            Account.signInAnswer(429, "too many wrong codes, wait a few minutes"))
+        assertEquals(Account.Answer.Failed(Account.Problem.TooManyDevices),
+            Account.signInAnswer(409, "this account has as many devices as it may: remove one in Settings, Devices"))
+        assertEquals(Account.Answer.Failed(Account.Problem.NotCloud), Account.signInAnswer(404, "404: Not Found"))
+        assertEquals(Account.Answer.Failed(Account.Problem.NotReached), Account.signInAnswer(502, "Bad Gateway"))
+        assertEquals(Account.Answer.Failed(Account.Problem.NotReached), Account.signInAnswer(200, "not json"))
+        assertEquals(Account.Answer.Failed(Account.Problem.NotReached), Account.signInAnswer(200, """{"status":"approved"}"""))
+    }
+
+    @Test fun theWaitEndsInOneOfThreeWays() {
+        assertEquals(Account.Answer.Pending, Account.waitAnswer(200, """{"status":"pending"}"""))
+        assertEquals(Account.Answer.Denied, Account.waitAnswer(200, """{"status":"denied"}"""))
+        assertEquals(Account.Answer.Expired, Account.waitAnswer(404, "no such request"))
+        val approved = Account.waitAnswer(200, """{"status":"approved","token":"odd_2","device_id":"d2","person_id":"p1",
+            "created":false,"device":{"id":"d2","role":"owner"},"server":{"name":"Ondaero","url":"https://hub.ondaero.com"}}""")
+        assertEquals(Account.Answer.In("odd_2", "d2", "p1", created = false, role = "owner", hubName = "Ondaero"), approved)
+    }
+
+    @Test fun askingForACode() {
+        assertEquals(Account.Mailed.Sent, Account.mailedAnswer(202))
+        assertEquals(Account.Mailed.TooMany, Account.mailedAnswer(429))
+        assertEquals(Account.Mailed.Busy, Account.mailedAnswer(503))
+        assertEquals(Account.Mailed.NotReached, Account.mailedAnswer(500))
+    }
+
+    @Test fun recoveryOpensADayAfterTheFirstWait() {
+        assertFalse(Account.recoverable(1_000, 0))
+        assertFalse(Account.recoverable(1_000, 2_000))
+        assertTrue(Account.recoverable(2_000, 2_000))
+    }
+
+    @Test fun theProofIsTheHubsForSixDigits() {
+        // hex(HMAC-SHA256(key = "042137", "ondaero-join:https://hub.ondaero.com")), as ondaero-hub joining::proof.
+        assertEquals("e993906b5d8eedee16bfcbc110a11423364ae36aa49264c327c53e4141c7e785", Joining.proof("042 137", origin))
+    }
+
+    @Test fun signingInAgainKeepsTasksOnlyForTheSameAccount() {
+        assertEquals(Account.Rejoin.Fresh, Account.rejoin(false, null, false, null, origin, "me@example.com"))
+        assertEquals(Account.Rejoin.Paired, Account.rejoin(true, null, false, null, origin, "me@example.com"))
+        assertEquals(Account.Rejoin.Same, Account.rejoin(false, null, false, origin to "me@example.com", origin, "ME@example.com"))
+        assertEquals(Account.Rejoin.ClearFirst, Account.rejoin(false, null, false, origin to "me@example.com", origin, "you@example.com"))
+        assertEquals(Account.Rejoin.ClearFirst,
+            Account.rejoin(false, null, false, "https://hub.example.com" to "me@example.com", origin, "me@example.com"))
+        assertEquals(Account.Rejoin.ClearFirst, Account.rejoin(false, "ab".repeat(32), false, null, origin, "me@example.com"))
+        assertEquals(Account.Rejoin.ClearFirst, Account.rejoin(false, null, true, null, origin, "me@example.com"))
+    }
+}
