@@ -638,7 +638,7 @@ fun CalendarScreen(state: LazyListState, padding: PaddingValues, act: PlannerAct
         TaskPrefs.CalendarMode.Schedule -> day to 14L
         TaskPrefs.CalendarMode.Day -> day to 1L
         TaskPrefs.CalendarMode.ThreeDays -> day to 3L
-        TaskPrefs.CalendarMode.Week -> TaskViews.weekStart(day, prefs.weekStart) to 7L
+        TaskPrefs.CalendarMode.Week -> TaskViews.weekStart(day, TaskPrefs.weekStart()) to 7L
     }
     var events by remember { mutableStateOf<List<PhoneEvent>>(emptyList()) }
     LaunchedEffect(phoneOn, allowed, from, count) {

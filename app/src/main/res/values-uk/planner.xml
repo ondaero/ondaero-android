@@ -96,11 +96,9 @@
     <string name="pl_test_text">Так виглядає нагадування.</string>
     <string name="pl_set_exact_off">Точні будильники вимкнено: нагадування може запізнитися на кілька хвилин</string>
     <string name="pl_set_calendar">Календар</string>
-    <string name="pl_set_week_start">Перший день тижня</string>
     <string name="pl_set_clock">Формат часу</string>
     <string name="pl_clock_system">Як у телефоні</string>
     <string name="pl_set_cal_mode">Вигляд календаря</string>
-    <string name="pl_set_morning">«Завтра» — це</string>
     <string name="pl_set_evening">«Увечері» — це</string>
     <string name="pl_set_sync">Акаунт і синхронізація</string>
     <string name="pl_set_sync_none">Hub не під\'єднано: завдання зберігаються лише на телефоні. Сполучення — у «Пристроях».</string>
@@ -110,8 +108,6 @@
     <string name="pl_channel_reminders">Нагадування про завдання</string>
     <string name="pl_channel_quiet">Нагадування про завдання (без звуку)</string>
     <string name="pl_mark_done">Готово</string>
-    <string name="pl_monday_short">Понеділок</string>
-    <string name="pl_sunday_short">Неділя</string>
     <string name="pl_more_settings">Інші налаштування Ondaero</string>
     <string name="pl_theme_system">Як у системі</string>
     <string name="pl_theme_light">Світла</string>

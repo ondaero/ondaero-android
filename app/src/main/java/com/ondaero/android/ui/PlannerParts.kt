@@ -429,7 +429,7 @@ fun QuickAdd(
             val now = java.time.LocalDateTime.now()
             val later = now.plusHours(3).withMinute(0).withSecond(0).withNano(0).takeIf { it.hour in 8..22 && it.toLocalDate() == now.toLocalDate() }
             val evening = TaskViews.thisEvening(now, prefs.eveningHour)
-            val morning = TaskViews.tomorrow(now, prefs.morningHour)
+            val morning = TaskViews.tomorrow(now, TaskPrefs.MORNING_HOUR)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOfNotNull(

@@ -402,7 +402,7 @@ private fun RemindRow(at: Long?, words: Words, prefs: TaskPrefs.Prefs, chosen: (
     val palette = LocalPalette.current
     val now = LocalDateTime.now()
     val evening = TaskViews.thisEvening(now, prefs.eveningHour)
-    val tomorrow = TaskViews.tomorrow(now, prefs.morningHour)
+    val tomorrow = TaskViews.tomorrow(now, TaskPrefs.MORNING_HOUR)
     SheetLine(Icons.Rounded.Notifications, stringResource(R.string.pl_remind)) {
         Text(at?.let(words::moment) ?: stringResource(R.string.pl_remind_none),
             color = if (at != null) palette.accent else palette.secondary, style = MaterialTheme.typography.bodyMedium)

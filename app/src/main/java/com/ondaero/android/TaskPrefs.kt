@@ -5,6 +5,8 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.DayOfWeek
+import java.time.temporal.WeekFields
+import java.util.Locale
 
 /**
  * The planner's own settings, kept on this phone: each one changes what a screen does, and each survives a restart.
@@ -23,15 +25,19 @@ object TaskPrefs {
         /** Where a task typed outside a list goes: a list's id, or null for the hub's default list. */
         val defaultList: String? = null,
         val showDone: Boolean = false,
-        val weekStart: DayOfWeek = DayOfWeek.MONDAY,
         val clock: Clock = Clock.System,
         val calendarMode: CalendarMode = CalendarMode.Schedule,
         /** A reminder makes a sound (its own channel), or comes silently. */
         val sound: Boolean = true,
-        /** "Tomorrow" and "this evening", for a reminder: hours of the day. */
-        val morningHour: Int = 9,
+        /** "This evening", for a reminder: an hour of the day. */
         val eveningHour: Int = 19,
     )
+
+    /** "Tomorrow", for a reminder: at this hour. */
+    const val MORNING_HOUR = 9
+
+    /** The first day of the week, as the phone's language and region have it. */
+    fun weekStart(locale: Locale = Locale.getDefault()): DayOfWeek = WeekFields.of(locale).firstDayOfWeek
 
     private const val FILE = "task-prefs"
     private val _prefs = MutableStateFlow(Prefs())
@@ -46,11 +52,9 @@ object TaskPrefs {
             start = enumOr(p.getString("start", null), Start.Today),
             defaultList = p.getString("default_list", null),
             showDone = p.getBoolean("show_done", false),
-            weekStart = enumOr(p.getString("week_start", null), DayOfWeek.MONDAY),
             clock = enumOr(p.getString("clock", null), Clock.System),
             calendarMode = enumOr(p.getString("calendar_mode", null), CalendarMode.Schedule),
             sound = p.getBoolean("sound", true),
-            morningHour = p.getInt("morning_hour", 9).coerceIn(5, 12),
             eveningHour = p.getInt("evening_hour", 19).coerceIn(16, 23),
         )
     }
@@ -62,11 +66,12 @@ object TaskPrefs {
             .putString("start", next.start.name)
             .putString("default_list", next.defaultList)
             .putBoolean("show_done", next.showDone)
-            .putString("week_start", next.weekStart.name)
             .putString("clock", next.clock.name)
             .putString("calendar_mode", next.calendarMode.name)
             .putBoolean("sound", next.sound)
-            .putInt("morning_hour", next.morningHour)
+            // Settings no longer offered: what an earlier version kept is dropped.
+            .remove("week_start")
+            .remove("morning_hour")
             .putInt("evening_hour", next.eveningHour)
             .apply()
     }

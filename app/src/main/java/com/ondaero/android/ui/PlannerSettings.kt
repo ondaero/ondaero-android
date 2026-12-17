@@ -60,7 +60,6 @@ import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskPrefs
 import kotlinx.coroutines.delay
-import java.time.DayOfWeek
 
 /**
  * The app's settings: appearance and language first, then notifications, calendar, tasks, account and sync. Each
@@ -174,12 +173,6 @@ fun PlannerSettings(padding: PaddingValues, back: () -> Unit, more: () -> Unit, 
         item {
             GlassCard(rows = true) {
               CardBlock {
-                Label(stringResource(R.string.pl_set_week_start))
-                Segmented(listOf(stringResource(R.string.pl_monday_short), stringResource(R.string.pl_sunday_short)),
-                    if (prefs.weekStart == DayOfWeek.MONDAY) 0 else 1) { i ->
-                    change { it.copy(weekStart = if (i == 0) DayOfWeek.MONDAY else DayOfWeek.SUNDAY) }
-                }
-                Spacer(Modifier.height(12.dp))
                 Label(stringResource(R.string.pl_set_clock))
                 Segmented(listOf(stringResource(R.string.pl_clock_system), "24 h", "12 h"), prefs.clock.ordinal) { i ->
                     change { it.copy(clock = TaskPrefs.Clock.entries[i]) }
@@ -226,9 +219,6 @@ fun PlannerSettings(padding: PaddingValues, back: () -> Unit, more: () -> Unit, 
               }
                 Line(stringResource(R.string.pl_set_show_done), { change { it.copy(showDone = !prefs.showDone) } }) {
                     Switch(prefs.showDone, { on -> change { it.copy(showDone = on) } })
-                }
-                Line(stringResource(R.string.pl_set_morning)) {
-                    Hours(prefs.morningHour, 6..11) { h -> change { it.copy(morningHour = h) } }
                 }
                 Line(stringResource(R.string.pl_set_evening)) {
                     Hours(prefs.eveningHour, 17..22) { h -> change { it.copy(eveningHour = h) } }

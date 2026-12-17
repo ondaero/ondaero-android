@@ -96,11 +96,9 @@
     <string name="pl_test_text">This is how a reminder looks.</string>
     <string name="pl_set_exact_off">Exact alarms are off: a reminder may come a few minutes late</string>
     <string name="pl_set_calendar">Calendar</string>
-    <string name="pl_set_week_start">First day of the week</string>
     <string name="pl_set_clock">Time format</string>
     <string name="pl_clock_system">As the phone</string>
     <string name="pl_set_cal_mode">Calendar opens as</string>
-    <string name="pl_set_morning">\"Tomorrow\" reminds at</string>
     <string name="pl_set_evening">\"This evening\" is</string>
     <string name="pl_set_sync">Account and sync</string>
     <string name="pl_set_sync_none">No hub: tasks are kept on this phone only. Pair in Devices to sync.</string>
@@ -110,8 +108,6 @@
     <string name="pl_channel_reminders">Task reminders</string>
     <string name="pl_channel_quiet">Task reminders (silent)</string>
     <string name="pl_mark_done">Done</string>
-    <string name="pl_monday_short">Monday</string>
-    <string name="pl_sunday_short">Sunday</string>
     <string name="pl_more_settings">More Ondaero settings</string>
     <string name="pl_theme_system">System</string>
     <string name="pl_theme_light">Light</string>

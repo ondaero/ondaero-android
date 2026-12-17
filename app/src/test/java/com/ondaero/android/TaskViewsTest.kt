@@ -93,7 +93,9 @@ class TaskViewsTest {
     }
 
     @Test
-    fun weeksStartAsThePersonChose() {
+    fun weeksStartAsThePhonesRegionHasIt() {
+        assertEquals(DayOfWeek.SUNDAY, TaskPrefs.weekStart(java.util.Locale.US))
+        assertEquals(DayOfWeek.MONDAY, TaskPrefs.weekStart(java.util.Locale.GERMANY))
         assertEquals(LocalDate.of(2026, 12, 14), TaskViews.weekStart(today, DayOfWeek.MONDAY))
         assertEquals(LocalDate.of(2026, 12, 13), TaskViews.weekStart(today, DayOfWeek.SUNDAY))
         assertTrue(TaskViews.on(listOf(task("t", due = today)), today, false).isNotEmpty())
