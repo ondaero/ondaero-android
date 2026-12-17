@@ -16,10 +16,14 @@ data class TeamCapabilities(
     val listDelete: Boolean = false,
     /** The hub keeps lists' board columns and tasks' `column_id` (see [BoardColumns]). */
     val boardColumns: Boolean = false,
+    /** The hub takes the `profile` op (name and e-mail of this person). */
+    val profile: Boolean = false,
+    /** The hub makes person invites (`person_invite_create`). */
+    val personInvites: Boolean = false,
 ) {
     fun json(): JSONObject = JSONObject().put("team", team).put("personal_plan", personalPlan)
         .put("invite_email", inviteEmail).put("assistant_chat", assistantChat).put("list_delete", listDelete)
-        .put("board_columns", boardColumns)
+        .put("board_columns", boardColumns).put("profile", profile).put("person_invites", personInvites)
 
     companion object {
         val NONE = TeamCapabilities()
@@ -29,6 +33,7 @@ data class TeamCapabilities(
             team = json.optBoolean("team"), personalPlan = json.optBoolean("personal_plan"),
             inviteEmail = json.optBoolean("invite_email"), assistantChat = json.optBoolean("assistant_chat"),
             listDelete = json.optBoolean("list_delete"), boardColumns = json.optBoolean("board_columns"),
+            profile = json.optBoolean("profile"), personInvites = json.optBoolean("person_invites"),
         )
     }
 }

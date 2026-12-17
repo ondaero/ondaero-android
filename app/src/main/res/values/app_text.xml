@@ -37,7 +37,7 @@
     <string name="share_failed">Couldn\'t send</string>
     <string name="share_not_sent">Not sent to “%1$s”</string>
     <string name="share_waits">It waits there in Downloads</string>
-    <string name="share_refused">The server didn\'t take it. Try again.</string>
+    <string name="share_refused">The hub didn\'t take it. Try again.</string>
 
     <!-- Ondaero settings -->
     <string name="look_title">Appearance</string>
@@ -58,7 +58,7 @@
     <string name="perm_granted">Granted</string>
     <string name="perm_allow">Allow</string>
     <string name="set_off">Turn off Ondaero</string>
-    <string name="set_off_about">The connection to the server and the shade stop</string>
+    <string name="set_off_about">The connection to the hub and the shade stop</string>
     <string name="shared_quiet">Quiet during focus</string>
     <string name="shared_quiet_about">Do Not Disturb on the phone, no pop-ups on computers</string>
     <string name="shared_quiet_allow">Let the phone turn on Do Not Disturb</string>
@@ -108,8 +108,8 @@
 
     <!-- Overview and the Remote -->
     <string name="home_playing">Now playing</string>
-    <string name="home_devices_empty">Devices appear once the phone connects to the server.</string>
-    <string name="remote_empty">Computers appear here once they connect to the server.</string>
+    <string name="home_devices_empty">Devices appear once the phone connects to a hub.</string>
+    <string name="remote_empty">Computers appear here once they connect to the hub.</string>
     <string name="remote_dnd">Do not disturb</string>
     <string name="remote_lock">Lock</string>
     <string name="calendar_untitled">Untitled</string>

@@ -108,7 +108,11 @@ object Sync {
 
     data class Member(val spaceId: String, val personId: String, val name: String, val role: String)
 
-    data class Person(val id: String, val name: String)
+    /**
+     * Someone on the hub. [email] and [profile] only for this device's own person: [profile] when the hub told the
+     * e-mail at all (`welcome.me.email`, even null), so it takes the `profile` op.
+     */
+    data class Person(val id: String, val name: String, val email: String? = null, val profile: Boolean = false)
 
     data class Comment(
         val id: String, val taskId: String, val text: String, val by: String, val byName: String,
@@ -357,6 +361,8 @@ object Sync {
                             publishPlans()
                         }
                     }
+                    // Its own flow: a reply to another op right after it must not hide it.
+                    "person_invite_create" -> _personInviteReply.value = message
                     else -> _teamReply.value = message
                 }
             }
@@ -395,12 +401,15 @@ object Sync {
                 }
                 synchronized(unsent) {
                     val (tasks, still) = TaskOutbox.merge(tasksOf(message.getJSONArray("tasks"), _tasks.value), _tasks.value, unsent)
-                    _tasks.value = tasks
+                    // The phone's own tasks, held back until the person says whether they move (LocalTasks).
+                    _tasks.value = LocalTasks.withHeld(tasks, _tasks.value, heldNow())
                     unsent.clear()
                     unsent.putAll(still)
                     publishPendingTasks()
                 }
-                message.optJSONArray("lists")?.let { _lists.value = mergeLists(listsOf(it)) }
+                message.optJSONArray("lists")?.let {
+                    _lists.value = LocalTasks.withHeldLists(mergeLists(listsOf(it)), _lists.value, heldNow())
+                }
                 // Lists deleted here that the hub has not heard of yet stay gone, with their tasks.
                 synchronized(unsentListDeletes) {
                     val (store, still) = TaskListOps.merge(_lists.value, _tasks.value, unsentListDeletes)
@@ -527,6 +536,15 @@ object Sync {
                 val args = (message.optJSONObject("args") ?: JSONObject()).put("_from", from)
                 onCommand?.invoke(name, args)
             }
+            "profile_result" -> {
+                message.optJSONObject("me")?.let { readMe(it) }
+                _profileReply.value = message
+            }
+            "device_signed_in" -> {
+                val device = message.optJSONObject("device")?.optString("name") ?: message.optString("device")
+                _signedIn.value = SignedIn(device, message.optString("person_name"), message.optString("via"))
+            }
+            "me" -> readMe(message)
             "join_request" -> {
                 val request = JoinRequest(
                     message.getString("join_id"), message.optString("name"), message.optString("kind"),
@@ -776,6 +794,12 @@ object Sync {
     fun deleteTask(task: Task): Long {
         val stamp = stamp(task)
         _tasks.value = _tasks.value.filter { it.id != task.id }
+        // The phone's own: gone here only (still named held, so an Undo puts it back here too).
+        if (task.id in heldNow().tasks) {
+            publishHeld()
+            keep()
+            return stamp
+        }
         synchronized(unsent) { unsent[task.id] = stamp; publishPendingTasks() }
         send(deletion(task.id, stamp))
         keep()
@@ -800,6 +824,10 @@ object Sync {
             ?: TaskList(UUID.randomUUID().toString(), name.trim(), (_lists.value.maxOfOrNull { it.position } ?: -1) + 1,
                 false, now)
         _lists.value = (_lists.value.filter { it.id != next.id } + next).sortedBy { it.position }
+        if (next.id in heldNow().lists) {
+            keep()
+            return next
+        }
         synchronized(unsentLists) { unsentLists += next.id }
         send(listPut(next))
         keep()
@@ -828,6 +856,10 @@ object Sync {
         val next = now.copy(columns = columns, updatedMs = maxOf(System.currentTimeMillis() + offsetMs, now.updatedMs + 1))
         _lists.value = (_lists.value.filter { it.id != next.id } + next).sortedBy { it.position }
         _tasks.value = BoardColumns.reassigned(_tasks.value, next.id, columns)
+        if (next.id in heldNow().lists) {
+            keep()
+            return
+        }
         synchronized(unsentLists) {
             unsentLists += next.id
             unsentColumns += next.id
@@ -894,7 +926,11 @@ object Sync {
             unsentLists.remove(list.id)
             unsentColumns.remove(list.id)
         }
-        if (!standalone()) {
+        val own = synchronized(heldLock) {
+            (list.id in held.lists).also { if (it) held = held.copy(lists = held.lists - list.id) }
+        }
+        publishHeld()
+        if (!standalone() && !own) {
             val stamp = maxOf(System.currentTimeMillis() + offsetMs, list.updatedMs + 1)
             synchronized(unsentListDeletes) { unsentListDeletes[list.id] = stamp }
             sendListDeletion(list.id, stamp)
@@ -926,6 +962,12 @@ object Sync {
         if (lists.any { it.default }) lists else listOf(TaskList("", "", -1, true, 0)) + lists
 
     private fun putTask(task: Task) {
+        if (holdsHere(task)) {
+            _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
+            publishHeld()
+            keep()
+            return
+        }
         Log.i(TAG, "task out ${task.id.take(8)} at ${task.updatedMs}: ${brief(task)}")
         _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
         synchronized(unsent) { unsent[task.id] = null; publishPendingTasks() }
@@ -1214,8 +1256,10 @@ object Sync {
             synchronized(unsentLists) { unsentLists.clear(); unsentColumns.clear() }
             synchronized(unsentListDeletes) { unsentListDeletes.clear() }
             waiting.clear()
-            _tasks.value = emptyList()
-            _lists.value = emptyList()
+            // The phone's own tasks (kept on this device) were never the previous hub's: they stay.
+            val own = heldNow()
+            _tasks.value = _tasks.value.filter { it.id in own.tasks }
+            _lists.value = _lists.value.filter { it.id in own.lists }
             dropIdentity()
             Hub.clearPrevious(app)
         }
@@ -1242,7 +1286,12 @@ object Sync {
     val comments: StateFlow<Map<String, List<Comment>>> = _comments
 
     private fun readPeople(json: JSONObject) {
-        json.optJSONObject("me")?.let { _me.value = Person(it.optString("person_id"), it.optString("name")) }
+        json.optJSONObject("me")?.let {
+            // `email` present (even null): the hub takes the profile op; absent: an older hub, no Profile editing.
+            val profile = it.has("email") || it.optBoolean("profile")
+            val email = if (it.has("email") && !it.isNull("email")) it.optString("email").ifEmpty { null } else null
+            _me.value = Person(it.optString("person_id"), it.optString("name"), email, profile)
+        }
         json.optJSONArray("spaces")?.let { a -> _spaces.value = (0 until a.length()).map { spaceOf(a.getJSONObject(it)) } }
         json.optJSONArray("members")?.let { a -> _members.value = (0 until a.length()).map { memberOf(a.getJSONObject(it)) } }
     }
@@ -1307,7 +1356,13 @@ object Sync {
                         .put("battery", it.battery ?: JSONObject.NULL).put("charging", it.charging)
                 }))
                 .put("tasks", JSONArray(_tasks.value.map { TaskFields.write(it).put("attachments", TaskFields.attachmentsJson(it)) }))
-                .put("me", _me.value?.let { JSONObject().put("person_id", it.id).put("name", it.name) } ?: JSONObject.NULL)
+                .put("me", _me.value?.let {
+                    JSONObject().put("person_id", it.id).put("name", it.name).put("profile", it.profile)
+                        .apply { if (it.profile) put("email", it.email ?: JSONObject.NULL) }
+                } ?: JSONObject.NULL)
+                .put("held_tasks", JSONArray(heldNow().tasks.toList()))
+                .put("held_lists", JSONArray(heldNow().lists.toList()))
+                .put("held_answered", heldAnswered)
                 .put("spaces", JSONArray(_spaces.value.map(::spaceJson)))
                 .put("members", JSONArray(_members.value.map(::memberJson)))
                 .put("lists", JSONArray(_lists.value.map(::listJson)))
@@ -1357,6 +1412,11 @@ object Sync {
                 publishPlans()
             }
             json.optJSONArray("lists")?.let { _lists.value = listsOf(it) }
+            synchronized(heldLock) {
+                held = LocalTasks.Held(strings(json.optJSONArray("held_tasks")), strings(json.optJSONArray("held_lists")))
+            }
+            heldAnswered = json.optBoolean("held_answered", true)
+            publishHeld()
             _shared.value = sharedOf(json.getJSONObject("settings"))
             val log = json.getJSONArray("focus_log")
             _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
@@ -1388,6 +1448,141 @@ object Sync {
         } catch (error: Exception) {
             Log.w(TAG, "cache: ${error.message}")
         }
+    }
+
+    private fun strings(array: JSONArray?): Set<String> =
+        if (array == null) emptySet() else (0 until array.length()).map { array.optString(it) }.filter { it.isNotEmpty() }.toSet()
+
+    // The phone's own tasks on joining (see [LocalTasks]).
+
+    private val heldLock = Any()
+    private var held = LocalTasks.Held()
+    /** Whether "Move N tasks to the hub?" was answered (true with nothing held). */
+    @Volatile private var heldAnswered = true
+    private val _localAsk = MutableStateFlow(0)
+    /** Tasks waiting for the question (0: nothing to ask). */
+    val localAsk: StateFlow<Int> = _localAsk
+    private val _localKept = MutableStateFlow(0)
+    /** Tasks kept on this device only (after Keep): Devices offers to move them later. */
+    val localKept: StateFlow<Int> = _localKept
+
+    private fun heldNow(): LocalTasks.Held = synchronized(heldLock) { held }
+
+    private fun holdsHere(task: Task): Boolean = synchronized(heldLock) {
+        val stays = LocalTasks.staysHere(task.id, task.listId, held)
+        if (!stays && task.id in held.tasks) held = held.copy(tasks = held.tasks - task.id)
+        else if (stays && task.id !in held.tasks) held = held.copy(tasks = held.tasks + task.id)
+        stays
+    }
+
+    private fun publishHeld() {
+        val (now, answered) = synchronized(heldLock) { held to heldAnswered }
+        val count = LocalTasks.count(_tasks.value, now)
+        _localAsk.value = if (answered) 0 else count
+        _localKept.value = if (answered) count else 0
+    }
+
+    /**
+     * Joining: a [fresh] join (nothing kept from a hub) holds back what was made here, before the line opens, so
+     * nothing goes to the hub until the person says so. Called on the joining thread, before the hub is kept.
+     */
+    fun holdLocal(context: Context, fresh: Boolean) {
+        if (!::app.isInitialized) app = context.applicationContext
+        if (!fresh) return
+        synchronized(heldLock) {
+            held = LocalTasks.hold(true, _tasks.value, _lists.value, held)
+            heldAnswered = !LocalTasks.ask(_tasks.value, held, false)
+        }
+        // Nothing made here was ever at a hub: no change of it is owed to this one.
+        synchronized(unsent) { unsent.clear(); publishPendingTasks() }
+        synchronized(unsentLists) { unsentLists.clear(); unsentColumns.clear() }
+        synchronized(unsentListDeletes) { unsentListDeletes.clear() }
+        publishHeld()
+        keep()
+    }
+
+    /** Move: the phone's own lists and tasks go to the hub as new ones (lists first, so tasks find them). */
+    fun moveLocal() {
+        val now = synchronized(heldLock) { held.also { held = LocalTasks.Held(); heldAnswered = true } }
+        synchronized(unsentLists) { unsentLists += _lists.value.filter { it.id in now.lists }.map { it.id } }
+        synchronized(unsent) {
+            _tasks.value.filter { it.id in now.tasks }.forEach { unsent[it.id] = null }
+            publishPendingTasks()
+        }
+        publishHeld()
+        sendUnsentLists()
+        sendUnsent()
+        keep()
+    }
+
+    /** Keep on this device: in the phone's own lists; tasks in none go to a new one named [listName]. */
+    fun keepLocal(listName: String) {
+        synchronized(heldLock) {
+            val (tasks, lists, next) = LocalTasks.keep(_tasks.value, _lists.value, held) {
+                val now = System.currentTimeMillis() + offsetMs
+                TaskList(UUID.randomUUID().toString(), listName, (_lists.value.maxOfOrNull { it.position } ?: -1) + 1, false, now)
+            }
+            _tasks.value = tasks
+            _lists.value = lists
+            held = next
+            heldAnswered = true
+        }
+        publishHeld()
+        keep()
+    }
+
+    private val _personInviteReply = MutableStateFlow<JSONObject?>(null)
+    /** The hub's answer to `person_invite_create`. */
+    val personInviteReply: StateFlow<JSONObject?> = _personInviteReply
+
+    /** This person changed (here or on another device): `{"t":"me"}`, or the `me` of a `profile_result`. */
+    private fun readMe(message: JSONObject) {
+        val id = message.optString("person_id")
+        val now = _me.value ?: return
+        if (id.isNotEmpty() && id != now.id) return
+        val name = message.optString("name").ifEmpty { now.name }
+        val email = when {
+            !message.has("email") -> now.email
+            message.isNull("email") -> null
+            else -> message.optString("email").ifEmpty { null }
+        }
+        _me.value = now.copy(name = name, email = email, profile = true)
+        _members.value = _members.value.map { if (it.personId == now.id) it.copy(name = name) else it }
+        keep()
+    }
+
+    /** Whether this person's name and e-mail can be changed here: the hub says `profile`, or told `me.email`. */
+    fun profileEditable(): Boolean = _me.value?.profile == true || _capabilities.value?.profile == true
+
+    /** A new device was let in at once (an e-mailed code or a person invite): told to owner devices. */
+    data class SignedIn(val device: String, val person: String, val via: String)
+
+    private val _signedIn = MutableStateFlow<SignedIn?>(null)
+    val signedIn: StateFlow<SignedIn?> = _signedIn
+    fun signedInShown() { _signedIn.value = null }
+
+    private val _profileReply = MutableStateFlow<JSONObject?>(null)
+    /** The hub's answer to [profile]. */
+    val profileReply: StateFlow<JSONObject?> = _profileReply
+
+    /** This person's name and e-mail (`""` clears it), changed at the hub; the request id, or null when it can't be. */
+    fun profile(name: String?, email: String?): String? {
+        if (_status.value != Status.Online || !profileEditable()) return null
+        val id = UUID.randomUUID().toString()
+        val message = JSONObject().put("t", "profile").put("request_id", id)
+        if (name != null) message.put("name", name)
+        if (email != null) message.put("email", email)
+        send(message)
+        return id
+    }
+
+    /** A team op with fields of any JSON kind (null leaves a field out). */
+    fun teamRequestJson(operation: String, fields: Map<String, Any?>): String {
+        val id = UUID.randomUUID().toString()
+        val msg = JSONObject().put("t", "team").put("op", operation).put("request_id", id)
+        fields.forEach { (key, value) -> if (value != null) msg.put(key, value) }
+        send(msg)
+        return id
     }
 
     /** For the screens' clocks: time since boot, ticking. */

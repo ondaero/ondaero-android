@@ -92,7 +92,7 @@ import com.ondaero.android.Sync
 import com.ondaero.android.Tiles
 
 @Composable
-fun SettingsScreen(state: LazyListState, padding: PaddingValues, back: () -> Unit) {
+fun SettingsScreen(state: LazyListState, padding: PaddingValues, connect: () -> Unit = {}, back: () -> Unit) {
     val look = LocalLook.current
     var page by rememberSaveable { mutableStateOf("main") }
     BackHandler(page != "main") { page = "main" }
@@ -112,8 +112,7 @@ fun SettingsScreen(state: LazyListState, padding: PaddingValues, back: () -> Uni
         when (shown) {
             "look" -> LookScreen(lookState, padding) { page = "main" }
             "devices" -> DevicesPage(devicesState, padding) { page = "main" }
-            "connect" -> ConnectScreen(devicesState, padding, done = { page = "main" }, back = { page = "main" })
-            else -> MainSettings(state, padding, back, { page = "look" }, { page = if (Hub.configured(context)) "devices" else "connect" })
+            else -> MainSettings(state, padding, back, { page = "look" }, { if (Hub.configured(context)) page = "devices" else connect() })
         }
     }
 }

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Wifi
@@ -68,7 +70,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.ondaero.android.Hub
 import com.ondaero.android.HubEndpoint
-import com.ondaero.android.Joining
+import com.ondaero.android.Onboarding
 import com.ondaero.android.LinkService
 import com.ondaero.android.R
 import com.ondaero.android.Sync
@@ -77,179 +79,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Connecting this phone to Ondaero: scan the code the computer shows (the main way), or find the hub on this network
- * and type the code; an address only for a VPN or away from home. The person then compares a number on both screens.
- */
 @Composable
-fun ConnectScreen(state: LazyListState, padding: PaddingValues, done: () -> Unit, later: (() -> Unit)? = null, preferAddress: Boolean = false,
-    back: (() -> Unit)? = null) {
-    val context = LocalContext.current
-    val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf<Joining.Step?>(null) }
-    var found by remember { mutableStateOf<List<Joining.Found>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<Joining.Found?>(null) }
-    var manual by rememberSaveable { mutableStateOf(preferAddress) }
-    var address by rememberSaveable { mutableStateOf("") }
-    // Pairing secrets and trust hints are not persisted into activity state.
-    var code by remember { mutableStateOf("") }
-    var fingerprint by remember { mutableStateOf("") }
-
-    // Tasks kept from a hub left behind: that hub may be joined again; another only after they are cleared.
-    var prior by remember { mutableStateOf(Hub.hasPreviousIdentity(context)) }
-    var clearing by remember { mutableStateOf(false) }
-
-    fun start(ticket: Joining.Ticket) {
-        if (step != null && step !is Joining.Step.Failed) return
-        val rejoin = Joining.rejoin(Hub.configured(context), Hub.previousFingerprint(context),
-            Hub.unknownPrevious(context), ticket.fingerprint)
-        if (rejoin == Joining.Rejoin.Paired) return
-        if (rejoin == Joining.Rejoin.ClearFirst) {
-            step = Joining.Step.Failed(Joining.Problem.OtherHub)
-            return
-        }
-        step = Joining.Step.Connecting
-        scope.launch(Dispatchers.IO) {
-            Joining.join(context, ticket) { next -> step = next }
-            if (step == Joining.Step.Done) {
-                withContext(Dispatchers.Main) {
-                    LinkService.start(context)
-                    Sync.restart(context)
-                }
-                delay(900)
-                withContext(Dispatchers.Main) { done() }
-            }
-        }
-    }
-
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val ticket = result.contents?.let { Joining.parse(it) }
-        if (ticket != null) start(ticket)
-        else if (result.contents != null) step = Joining.Step.Failed(Joining.Problem.WrongCode)
-    }
-    val scanPrompt = stringResource(R.string.connect_scan_prompt)
-
-    val title = stringResource(if (preferAddress) R.string.own_hub_connect else R.string.connect_title)
-    val scanItem: LazyListScope.() -> Unit = {
-        item(key = "scan") {
-            GlassButton(stringResource(R.string.connect_scan), Icons.Rounded.QrCodeScanner,
-                Modifier.fillMaxWidth(), prominent = !preferAddress) {
-                step = null
-                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt)
-                    .setBeepEnabled(false).setOrientationLocked(false))
-            }
-        }
-    }
-    Page(title, state, padding, back = back) {
-        val current = step
-        if (prior && (current == null || current is Joining.Step.Failed)) {
-            item(key = "retained-data") {
-                GlassCard {
-                    Text(stringResource(R.string.own_hub_retained), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { clearing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.own_hub_clear_previous), color = palette.danger)
-                    }
-                }
-            }
-        }
-        if (current != null && current !is Joining.Step.Failed) {
-            item(key = "progress") { Progress(current) }
-            return@Page
-        }
-        item(key = "lead") {
-            Text(stringResource(if (preferAddress) R.string.own_hub_explain else R.string.connect_lead), color = palette.secondary,
-                modifier = Modifier.padding(horizontal = 4.dp))
-        }
-        if (current is Joining.Step.Failed) {
-            item(key = "problem") {
-                GlassCard {
-                    Text(problem(current.problem), style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
-        if (!preferAddress) {
-            scanItem()
-            item(key = "find-title") { SectionTitle(stringResource(R.string.connect_or)) }
-        }
-        item(key = "find") {
-            GlassCard(rows = true) {
-                val hub = chosen
-                if (hub == null && !manual) {
-                    val find: (() -> Unit)? = if (searching) null else {
-                        {
-                            searching = true
-                            scope.launch {
-                                found = withContext(Dispatchers.IO) { Joining.discover() }
-                                searching = false
-                                if (!manual) found?.singleOrNull()?.let { chosen = it }
-                            }
-                        }
-                    }
-                    GlassRow(stringResource(R.string.connect_find), leading = { IconTile(Icons.Rounded.Wifi, palette.accent) },
-                        onClick = find)
-                    if (searching) Text(stringResource(R.string.connect_searching), color = palette.secondary, modifier = Modifier.rowInset())
-                    found?.let { list ->
-                        if (list.isEmpty()) Text(stringResource(R.string.connect_none_found), color = palette.secondary, modifier = Modifier.rowInset())
-                        list.forEach { item ->
-                            GlassRow(item.name, item.host, leading = { IconTile(Icons.Rounded.Computer, palette.good) },
-                                onClick = { chosen = item })
-                        }
-                    }
-                    GlassRow(stringResource(R.string.connect_manual), onClick = { manual = true })
-                } else {
-                    if (hub != null) GlassRow(hub.name, hub.host, leading = { IconTile(Icons.Rounded.Computer, palette.good) })
-                    else CardBlock {
-                        Field(stringResource(R.string.own_hub_address), address, { address = it }, keyboard = KeyboardType.Uri)
-                        Text(stringResource(R.string.own_hub_address_hint), color = palette.secondary, style = MaterialTheme.typography.bodySmall)
-                        Field(stringResource(R.string.own_hub_pin_optional), fingerprint, { fingerprint = it })
-                        if (address.isNotBlank() && HubEndpoint.parse(address) == null) {
-                            Text(stringResource(R.string.devices_addresses_invalid), color = palette.danger)
-                        }
-                    }
-                    CardBlock {
-                    Field(stringResource(R.string.connect_code_label), code, { code = it.uppercase() })
-                    Spacer(Modifier.height(8.dp))
-                    val endpoint = HubEndpoint.parse(address)
-                    val pin = HubEndpoint.pin(fingerprint)
-                    val ready = Joining.normal(code).length >= 12 &&
-                        (hub != null || (endpoint != null && (fingerprint.isBlank() || pin != null)))
-                    Button(
-                        enabled = ready,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        onClick = {
-                            val ticket = if (hub != null) {
-                                Joining.Ticket(code, hub.fingerprint, listOf(hub.host), hub.port, hub.name)
-                            } else {
-                                val chosenEndpoint = endpoint ?: return@Button
-                                Joining.Ticket(code, pin, listOf(chosenEndpoint.host), chosenEndpoint.port, "Ondaero Hub")
-                            }
-                            start(ticket)
-                        },
-                    ) { Text(stringResource(R.string.connect_join)) }
-                    }
-                }
-            }
-        }
-        if (preferAddress) scanItem()
-        if (later != null) {
-            item(key = "later") {
-                TextButton(onClick = later, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.own_hub_offline), color = palette.secondary)
-                }
-            }
-        }
-    }
-    if (clearing) ClearPreviousDialog(dismiss = { clearing = false }) {
-        clearing = false
-        prior = false
-        step = null
-    }
-}
-
-@Composable
-private fun ClearPreviousDialog(dismiss: () -> Unit, cleared: () -> Unit) {
+internal fun ClearPreviousDialog(dismiss: () -> Unit, cleared: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val unsent = remember { Sync.unsentCount() }
@@ -275,40 +106,6 @@ private fun ClearPreviousDialog(dismiss: () -> Unit, cleared: () -> Unit) {
     )
 }
 
-@Composable
-private fun Progress(step: Joining.Step) {
-    val palette = LocalPalette.current
-    GlassCard {
-        when (step) {
-            is Joining.Step.Confirm -> {
-                Text(stringResource(R.string.connect_confirm_title), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.connect_confirm_text), color = palette.secondary)
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    step.check.chunked(3).joinToString(" "),
-                    style = MaterialTheme.typography.displayMedium.copy(fontFamily = FontFamily.Monospace),
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Joining.Step.Done -> Text(stringResource(R.string.connect_done), style = MaterialTheme.typography.titleLarge)
-            else -> Text(stringResource(R.string.connect_checking), style = MaterialTheme.typography.titleLarge)
-        }
-    }
-}
-
-@Composable
-private fun problem(problem: Joining.Problem): String = stringResource(
-    when (problem) {
-        Joining.Problem.NotReached -> R.string.connect_problem_not_reached
-        Joining.Problem.WrongCode -> R.string.connect_problem_wrong_code
-        Joining.Problem.TooManyTries -> R.string.connect_problem_too_many
-        Joining.Problem.Denied -> R.string.connect_problem_denied
-        Joining.Problem.Expired -> R.string.connect_problem_expired
-        Joining.Problem.NotSameHub -> R.string.connect_problem_not_same
-        Joining.Problem.OtherHub -> R.string.connect_problem_other_hub
-    }
-)
 
 /** My Devices: every device with what it is and how it is, adding one, renaming, removing; the hub's addresses. */
 @Composable
@@ -336,7 +133,16 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
         }
     }
 
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
+    val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    val status by Sync.status.collectAsStateWithLifecycle()
+    val ownSpaces = spaces.filter { it.role == "owner" }
+    var inviting by remember { mutableStateOf(false) }
+
     Page(stringResource(R.string.devices_title), state, padding, back = back) {
+        item(key = "profile-title") { SectionTitle(stringResource(R.string.profile_title)) }
+        item(key = "profile") { ProfileCard(signOut = { leaving = true }) }
+        item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title)) }
         item(key = "list") {
             GlassCard(rows = true) {
                 devices.filter { !it.legacy }.sortedWith(compareBy({ it.id != Sync.me }, { !it.online }, { it.name }))
@@ -353,6 +159,14 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
             }
         } else {
             item(key = "member") { Text(stringResource(R.string.devices_member_note), color = palette.secondary) }
+        }
+        // Hub owners, and owners of a workspace (for that workspace), invite people; only a hub with workspaces.
+        if ((owner || ownSpaces.isNotEmpty()) && capabilities?.personInvites == true && status == Sync.Status.Online) {
+            item(key = "invite-person") {
+                GlassButton(stringResource(R.string.invite_person), Icons.Rounded.PersonAdd, Modifier.fillMaxWidth()) {
+                    inviting = true
+                }
+            }
         }
         item(key = "hub-title") { SectionTitle(Hub.name(context)) }
         item(key = "hub") {
@@ -387,13 +201,8 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 }
             }
         }
-        item(key = "leave") {
-            GlassCard(rows = true) {
-                GlassRow(stringResource(R.string.devices_disconnect),
-                    leading = { IconTile(Icons.Rounded.LinkOff, palette.danger) }, onClick = { leaving = true })
-            }
-        }
     }
+    if (inviting) InvitePersonDialog(ownSpaces) { inviting = false }
 
     invite?.let { shown ->
         AlertDialog(
@@ -455,10 +264,10 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                         Sync.leave(context)
                         back()
                     }
-                }) { Text(stringResource(R.string.devices_disconnect_short), color = palette.danger) }
+                }) { Text(stringResource(R.string.profile_sign_out_short), color = palette.danger) }
             },
             dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.cancel)) } },
-            text = { Text(stringResource(R.string.devices_disconnect_confirm, Hub.name(context))) },
+            text = { Text(stringResource(R.string.profile_sign_out_confirm, Hub.name(context))) },
         )
     }
 }
@@ -512,7 +321,7 @@ fun kindName(context: Context, kind: String): String = context.getString(
 )
 
 @Composable
-private fun QrCode(text: String, description: String) {
+internal fun QrCode(text: String, description: String) {
     val bitmap = remember(text) {
         runCatching { BarcodeEncoder().encodeBitmap(text, BarcodeFormat.QR_CODE, 640, 640) }.getOrNull()
     }
@@ -545,7 +354,11 @@ fun JoinPrompt() {
     }
     AlertDialog(
         onDismissRequest = {},
-        confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.join_allow)) } },
+        confirmButton = {
+            TextButton(enabled = owner != NEW_PERSON || Onboarding.name(newName) != null, onClick = { answer(true) }) {
+                Text(stringResource(R.string.join_allow))
+            }
+        },
         dismissButton = {
             TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.join_deny), color = palette.danger) }
         },

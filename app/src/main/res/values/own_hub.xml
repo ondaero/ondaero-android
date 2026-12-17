@@ -1,21 +1,15 @@
 <resources>
-    <string name="own_hub_connect">Connect your own Hub</string>
-    <string name="own_hub_offline">Continue without a server</string>
-    <string name="own_hub_intro">Plan locally, or connect your Hub to sync across devices.</string>
-    <string name="own_hub_explain">Enter the Hub address and a pairing code from its owner. Verify the code shown on both devices before approving.</string>
-    <string name="own_hub_address">Hub address or HTTPS URL</string>
-    <string name="own_hub_address_hint">Use an HTTPS origin without a path or a host with an optional port. Plain HTTP is not supported.</string>
-    <string name="own_hub_pin_optional">TLS fingerprint (optional)</string>
-    <string name="own_hub_same_identity">Changes here only update addresses of the current Hub. Switching to a different Hub is not supported yet.</string>
-    <string name="own_hub_kept_old">Could not verify the same Hub and your access. Existing addresses were kept.</string>
+    <string name="own_hub_connect">Connect to a hub</string>
+    <string name="own_hub_same_identity">Changes here only update addresses of the current hub. Switching to a different hub is not supported yet.</string>
+    <string name="own_hub_kept_old">Could not verify the same hub and your access. Existing addresses were kept.</string>
     <string name="own_hub_checking">Checking addresses…</string>
     <string name="own_hub_check_save">Verify and save</string>
-    <string name="own_hub_retained">Tasks from a previous Hub are still on this phone. You can connect that Hub again; to connect a different Hub, clear them first.</string>
-    <string name="own_hub_clear_previous">Clear tasks from the previous Hub</string>
-    <string name="own_hub_clear_body">Tasks, lists and changes kept from the previous Hub are removed from this phone. They stay on that Hub.</string>
+    <string name="own_hub_retained">Tasks from a previous hub are still on this phone. You can connect that hub again; to connect a different hub, clear them first.</string>
+    <string name="own_hub_clear_previous">Clear tasks from the previous hub</string>
+    <string name="own_hub_clear_body">Tasks, lists and changes kept from the previous hub are removed from this phone. They stay on that hub.</string>
     <string name="own_hub_clear_confirm">Clear</string>
     <plurals name="own_hub_clear_unsent">
-        <item quantity="one">%d change has not reached the Hub yet and will be lost.</item>
-        <item quantity="other">%d changes have not reached the Hub yet and will be lost.</item>
+        <item quantity="one">%d change has not reached the hub yet and will be lost.</item>
+        <item quantity="other">%d changes have not reached the hub yet and will be lost.</item>
     </plurals>
 </resources>

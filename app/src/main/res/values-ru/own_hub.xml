@@ -1,23 +1,17 @@
 <resources>
-    <string name="own_hub_connect">Подключить свой Hub</string>
-    <string name="own_hub_offline">Продолжить без сервера</string>
-    <string name="own_hub_intro">Планируй задачи на телефоне или подключи свой Hub для синхронизации.</string>
-    <string name="own_hub_explain">Введи адрес Hub и код сопряжения от владельца. Перед подтверждением сверь код на обоих устройствах.</string>
-    <string name="own_hub_address">Адрес Hub или HTTPS-ссылка</string>
-    <string name="own_hub_address_hint">Укажи HTTPS-ссылку без пути или адрес с портом. HTTP без шифрования не поддерживается.</string>
-    <string name="own_hub_pin_optional">Отпечаток TLS (необязательно)</string>
-    <string name="own_hub_same_identity">Здесь можно обновить адреса только текущего Hub. Переключение на другой Hub пока недоступно.</string>
-    <string name="own_hub_kept_old">Не удалось подтвердить тот же Hub и твой доступ. Старые адреса сохранены.</string>
+    <string name="own_hub_connect">Подключиться к хабу</string>
+    <string name="own_hub_same_identity">Здесь можно обновить адреса только текущего хаба. Переключиться на другой хаб пока нельзя.</string>
+    <string name="own_hub_kept_old">Не удалось подтвердить тот же хаб и ваш доступ. Старые адреса сохранены.</string>
     <string name="own_hub_checking">Проверяем адреса…</string>
     <string name="own_hub_check_save">Проверить и сохранить</string>
-    <string name="own_hub_retained">На телефоне остались задачи предыдущего Hub. Его можно подключить снова; чтобы подключить другой Hub, сначала удали их.</string>
-    <string name="own_hub_clear_previous">Удалить задачи предыдущего Hub</string>
-    <string name="own_hub_clear_body">Задачи, списки и изменения предыдущего Hub будут удалены с телефона. На том Hub они останутся.</string>
+    <string name="own_hub_retained">На телефоне остались задачи предыдущего хаба. Его можно подключить снова; чтобы подключить другой хаб, сначала удалите их.</string>
+    <string name="own_hub_clear_previous">Удалить задачи предыдущего хаба</string>
+    <string name="own_hub_clear_body">Задачи, списки и изменения предыдущего хаба будут удалены с телефона. В том хабе они останутся.</string>
     <string name="own_hub_clear_confirm">Удалить</string>
     <plurals name="own_hub_clear_unsent">
-        <item quantity="one">%d изменение ещё не дошло до Hub и будет потеряно.</item>
-        <item quantity="few">%d изменения ещё не дошли до Hub и будут потеряны.</item>
-        <item quantity="many">%d изменений ещё не дошли до Hub и будут потеряны.</item>
-        <item quantity="other">%d изменения ещё не дошли до Hub и будут потеряны.</item>
+        <item quantity="one">%d изменение ещё не дошло до хаба и будет потеряно.</item>
+        <item quantity="few">%d изменения ещё не дошли до хаба и будут потеряны.</item>
+        <item quantity="many">%d изменений ещё не дошли до хаба и будут потеряны.</item>
+        <item quantity="other">%d изменения ещё не дошли до хаба и будут потеряны.</item>
     </plurals>
 </resources>

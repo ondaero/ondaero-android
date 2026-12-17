@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ondaero.android.Hub
+import com.ondaero.android.Onboarding
 import androidx.compose.material3.MaterialTheme
 import com.ondaero.android.R
 import com.ondaero.android.Sync
@@ -96,15 +100,17 @@ private class Undo(val text: String, val captureId: String? = null, val captureL
  * opens in a sheet over the list it is in; the list stays where it was.
  */
 @Composable
-fun PlannerApp(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: MutableStateFlow<String?>) {
+fun PlannerApp(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: MutableStateFlow<String?>,
+    joinLink: MutableStateFlow<String?> = MutableStateFlow(null)) {
     // Icons and words on the glass take the theme's ink, not Material's default black.
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides LocalPalette.current.text) {
-        Planner(asked, openTask)
+        Planner(asked, openTask, joinLink)
     }
 }
 
 @Composable
-private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: MutableStateFlow<String?>) {
+private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: MutableStateFlow<String?>,
+    joinLink: MutableStateFlow<String?>) {
     val context = LocalContext.current
     val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
     val tasks by Sync.tasks.collectAsStateWithLifecycle()
@@ -115,11 +121,39 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     // The planner's gear opens the settings on Tasks; Devices' opens them at the top.
     var settingsAtTasks by rememberSaveable { mutableStateOf(false) }
     val onboarding = remember(context) { context.getSharedPreferences("onboarding-ui", android.content.Context.MODE_PRIVATE) }
-    var showOwnHub by remember { mutableStateOf(!onboarding.getBoolean("offline_selected", false)) }
+    // Getting started, full screen over the planner: Welcome on the first run (no hub, no earlier choice), or
+    // reopened from Settings and Devices, or a join link opened on the phone.
+    var welcome by remember {
+        mutableStateOf<Onboarding.Stage?>(Onboarding.Stage.Welcome.takeIf {
+            Onboarding.showWelcome(Hub.configured(context), onboarding.getBoolean("offline_selected", false),
+                Hub.hasPreviousIdentity(context))
+        })
+    }
+    var welcomeCode by remember { mutableStateOf("") }
+    fun chose() { onboarding.edit().putBoolean("offline_selected", true).apply() }
     fun continueOffline() {
-        showOwnHub = false
-        onboarding.edit().putBoolean("offline_selected", true).apply()
+        tab = PlannerTabs.TODAY
+        chose()
+        welcome = null
         over = null
+    }
+    fun connect() {
+        over = null
+        welcomeCode = ""
+        welcome = Onboarding.Stage.Welcome
+    }
+    val link by joinLink.collectAsStateWithLifecycle()
+    LaunchedEffect(link) {
+        val text = link ?: return@LaunchedEffect
+        joinLink.value = null
+        val ticket = Onboarding.parseLink(text) ?: return@LaunchedEffect
+        if (Hub.configured(context)) {
+            tab = PlannerTabs.DEVICES
+            return@LaunchedEffect
+        }
+        welcomeCode = text
+        welcome = Onboarding.Stage.Code(Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint,
+            setup = false, emailSignin = false), invited = true)
     }
     var openList by rememberSaveable { mutableStateOf<String?>(null) }
     var calendarDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
@@ -175,6 +209,15 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         Sync.listRefusalShown()
     }
 
+    // A device let in at once (an e-mailed code or a person invite): a short word to the hub's owners.
+    val signedIn by Sync.signedIn.collectAsStateWithLifecycle()
+    LaunchedEffect(signedIn) {
+        val news = signedIn ?: return@LaunchedEffect
+        offer(Undo(if (news.person.isNotEmpty()) context.getString(R.string.device_signed_in, news.device, news.person)
+            else context.getString(R.string.device_signed_in_alone, news.device), back = null))
+        Sync.signedInShown()
+    }
+
     // Where a quick entry goes, from where the person is: Today puts it in My day, an open list keeps it there,
     // the calendar dates it for the day shown; otherwise the default list from the settings.
     val defaultList = prefs.defaultList?.takeIf { id -> lists.any { it.id == id } }
@@ -212,7 +255,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
 
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val ime = WindowInsets.isImeVisible
-    val planner = tab != PlannerTabs.DEVICES && over != "settings" && over != "more" && over != "search" && over != "own-hub"
+    val planner = tab != PlannerTabs.DEVICES && over != "settings" && over != "more" && over != "search"
     val padding = PaddingValues(
         start = safe.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
         end = safe.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
@@ -222,6 +265,30 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
 
     BackHandler(over != null) { over = null }
     BackHandler(over == null && tab != prefs.start.ordinal && openList == null) { tab = prefs.start.ordinal }
+
+    welcome?.let { stage ->
+        // Getting started is its own screen: no tab bar or quick entry. The keyboard lifts the whole step (its
+        // pinned button with it), so the padding here leaves the keyboard out.
+        val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+        val full = PaddingValues(
+            start = bars.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
+            end = bars.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
+            top = bars.calculateTopPadding() + 8.dp,
+            bottom = if (ime) 12.dp else bars.calculateBottomPadding() + 16.dp,
+        )
+        Box(Modifier.fillMaxSize().imePadding()) {
+            Backdrop(depth = 0f, lift = { 0f })
+            OnboardingFlow(stage, full, startCode = welcomeCode, firstRun = !onboarding.getBoolean("offline_selected", false),
+                close = {
+                    chose()
+                    welcome = null
+                    welcomeCode = ""
+                    if (Hub.configured(context)) tab = PlannerTabs.TODAY
+                },
+                useHere = { continueOffline() })
+        }
+        return
+    }
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(depth = tab.toFloat(), lift = {
@@ -234,29 +301,22 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                     over = null; tab = PlannerTabs.LISTS; openList = id
                 }) { over = null }
                 "settings" -> PlannerSettings(padding, back = { over = null }, more = { over = "more" },
-                    ownHub = { over = "own-hub" }, atTasks = settingsAtTasks) { settingsAtTasks = false }
-                "own-hub" -> {
-                    BackHandler { over = null }
-                    ConnectScreen(extra, padding, done = { over = null }, later = { continueOffline() }, preferAddress = true,
-                        back = { over = null })
-                }
+                    ownHub = { connect() }, atTasks = settingsAtTasks) { settingsAtTasks = false }
                 "more" -> {
                     BackHandler { over = "settings" }
-                    SettingsScreen(extra, padding) { over = "settings" }
+                    SettingsScreen(extra, padding, connect = { connect() }) { over = "settings" }
                 }
                 "next7" -> {
                     BackHandler { over = null }
                     Next7Screen(extra, padding, act) { over = null }
                 }
                 else -> when (shown) {
-                    PlannerTabs.TODAY -> TodayScreen(states[0], padding, act,
-                        ownHub = if (showOwnHub && !Hub.configured(context)) ({ over = "own-hub" }) else null,
-                        offline = { continueOffline() }) { over = "next7" }
+                    PlannerTabs.TODAY -> TodayScreen(states[0], padding, act) { over = "next7" }
                     PlannerTabs.LISTS -> ListsScreen(states[1], padding, act, openList) { openList = it }
                     PlannerTabs.CALENDAR -> CalendarScreen(states[2], padding, act, LocalDate.parse(calendarDay)) {
                         calendarDay = it.toString()
                     }
-                    else -> DevicesTab(states[3], padding, devicesPage, { devicesPage = it }) {
+                    else -> DevicesTab(states[3], padding, devicesPage, { devicesPage = it }, connect = { connect() }) {
                         settingsAtTasks = false; over = "settings"
                     }
                 }
@@ -351,6 +411,7 @@ private fun DevicesTab(
     padding: PaddingValues,
     page: Int,
     choose: (Int) -> Unit,
+    connect: () -> Unit,
     settings: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -375,7 +436,7 @@ private fun DevicesTab(
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val configured = Hub.configured(context)
-                FilterChip(selected = page == 2, onClick = { choose(2) },
+                FilterChip(selected = page == 2, onClick = { if (configured) choose(2) else connect() },
                     label = {
                         Text(stringResource(if (configured) R.string.pl_manage_pairing else R.string.pl_pair_device))
                     }, modifier = Modifier.heightIn(min = 48.dp))
@@ -391,7 +452,7 @@ private fun DevicesTab(
                 0 -> HomeScreen(state, inner)
                 1 -> RemoteScreen(remote, inner)
                 else -> if (Hub.configured(context)) DevicesPage(pairing, inner) { choose(0) }
-                    else ConnectScreen(pairing, inner, done = { choose(0) })
+                    else LaunchedEffect(Unit) { choose(0); connect() }
             }
         }
     }

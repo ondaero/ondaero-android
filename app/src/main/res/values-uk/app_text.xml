@@ -35,7 +35,7 @@
     <string name="share_failed">Не вдалося надіслати</string>
     <string name="share_not_sent">Не надіслано на «%1$s»</string>
     <string name="share_waits">Чекає там у «Завантаженнях»</string>
-    <string name="share_refused">Сервер не прийняв — спробуйте ще раз</string>
+    <string name="share_refused">Хаб не прийняв — спробуйте ще раз</string>
 
     <string name="look_title">Вигляд</string>
     <string name="look_about">Тема, колір, скло, розмір, анімації</string>
@@ -55,7 +55,7 @@
     <string name="perm_granted">Є</string>
     <string name="perm_allow">Дозволити</string>
     <string name="set_off">Вимкнути Ondaero</string>
-    <string name="set_off_about">Зв’язок із сервером і шторка зупиняться</string>
+    <string name="set_off_about">Зв’язок із хабом і шторка зупиняться</string>
     <string name="shared_quiet">Тиша під час фокусу</string>
     <string name="shared_quiet_about">«Не турбувати» на телефоні, на комп’ютерах — без спливних сповіщень</string>
     <string name="shared_quiet_allow">Дозволити телефону вмикати «Не турбувати»</string>
@@ -100,8 +100,8 @@
     <string name="action_task">Нова задача зі шторки</string>
 
     <string name="home_playing">Зараз грає</string>
-    <string name="home_devices_empty">Пристрої з’являться, коли телефон під’єднається до сервера.</string>
-    <string name="remote_empty">Комп’ютери з’являться тут, коли під’єднаються до сервера.</string>
+    <string name="home_devices_empty">Пристрої з’являться, коли телефон під’єднається до хаба.</string>
+    <string name="remote_empty">Комп’ютери з’являться тут, коли під’єднаються до хаба.</string>
     <string name="remote_dnd">Не турбувати</string>
     <string name="remote_lock">Заблокувати</string>
     <string name="calendar_untitled">Без назви</string>

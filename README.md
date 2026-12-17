@@ -6,15 +6,27 @@ the phone.
 
 ## Joining your devices
 
-On first start the app offers three ways to reach your hub:
+On first start the app opens **Welcome** with three choices:
 
-- **Scan the QR code** another device shows (Windows or GNOME: Settings → Devices → Add a device);
-- **Find it on Wi-Fi** and type the 12-letter invite code;
-- **Hub address**, under Advanced, if the hub is not on the same network.
+- **Only on this device**: tasks stay on the phone; a hub can be connected later (Settings → Devices,
+  "Connect to a hub").
+- **Ondaero account** (marked "Soon"): sign-in by e-mail to Ondaero's own hub, with no server of your own. The cloud
+  is not open yet, so for now this offers using the app on this device or your own server instead.
+- **Your own server** (marked "Self-host"): Ondaero Hub on your computer, a Raspberry Pi or a NAS.
+  - **Connect to my server**: pick it from the hubs found on this network, enter its address (`host`, `host:port` or
+    `https://host`; the port is 47801 unless given) or scan a QR code. Then sign in with a **code from another
+    device** (Devices → Add a device: a 12-letter code, its link or its QR code), a **code by e-mail** (when the hub
+    can send mail), or a code from an invite (**I was invited**). `ondaero://join` links open the app directly.
+  - **Install a new server**: run Ondaero Hub (`docker compose up -d`), then choose the hub (marked "New hub — needs
+    setup") and enter the setup code from `docker compose logs hub`, your name, an optional e-mail and the hub's name.
+
+Once joined, tasks made on the phone before are not sent by themselves: the app asks once whether to move them to
+the hub or keep them on this device (in an "On this device" list, movable later from Devices → Profile).
 
 The code never travels: the app proves it holds the code with an HMAC bound to the hub's certificate, then pins that
 certificate (SHA-256). A device already with the hub asks you to compare a six-digit number before it lets the phone
-in. See [the protocol](https://github.com/ondaero/ondaero-hub/blob/main/docs/protocol.md).
+in (an invite or an e-mailed code is let in at once). See
+[the protocol](https://github.com/ondaero/ondaero-hub/blob/main/docs/protocol.md).
 
 ## What it does
 
@@ -28,7 +40,8 @@ in. See [the protocol](https://github.com/ondaero/ondaero-hub/blob/main/docs/pro
   a presentation clicker;
 - files and links shared to a computer, and files from computers saved in Downloads;
 - the phone's notifications and calls shown on your computers;
-- **Devices**: every device of the hub, renaming and removing them, and adding a new one with a QR code.
+- **Devices**: your profile (name and e-mail, sign out), every device of the hub, renaming and removing them,
+  adding a new one with a QR code, and inviting a person (code, QR code and link, or by e-mail).
 
 The app follows the phone's language: English, Ukrainian and Russian.
 

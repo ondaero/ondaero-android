@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Welcome (first run) -->
+    <string name="ob_welcome_title">Welcome to Ondaero</string>
+    <string name="ob_welcome_lead">Your tasks and notes on every device.</string>
+    <string name="ob_local">Only on this device</string>
+    <string name="ob_local_about">Everything stays here. You can connect later.</string>
+    <string name="ob_cloud">Ondaero account</string>
+    <string name="ob_cloud_about">Sign in with e-mail. Sync without your own server.</string>
+    <string name="ob_badge_soon">Soon</string>
+    <string name="ob_self">Your own server</string>
+    <string name="ob_self_about">Self-host: Ondaero Hub at home, on a Raspberry Pi or NAS.</string>
+    <string name="ob_badge_self">Self-host</string>
+    <string name="ob_join">Join a hub</string>
+    <string name="ob_new">Set up a new hub</string>
+
+    <!-- Ondaero account (cloud, not ready yet) and Your own server -->
+    <string name="ob_cloud_soon">Ondaero\'s cloud is being prepared. Until then, use Ondaero on this device or connect your own server — your tasks can move to the account later.</string>
+    <string name="ob_use_here">Use on this device</string>
+    <string name="ob_self_lead">Ondaero Hub runs on your own computer, Raspberry Pi or NAS. Your data never leaves it.</string>
+    <string name="ob_self_connect">Connect to my server</string>
+    <string name="ob_self_connect_about">The hub is already running at home or at work.</string>
+    <string name="ob_self_install">Install a new server</string>
+    <string name="ob_self_install_about">Step-by-step guide: Docker, Raspberry Pi or NAS.</string>
+
+    <!-- A new hub: how to run it -->
+    <string name="ob_new_step1">On the computer that will be the hub, install Docker and get Ondaero Hub\'s compose.yaml.</string>
+    <string name="ob_new_step2">In that folder, start it:</string>
+    <string name="ob_new_step3">Then continue: find the hub and enter the setup code from its log.</string>
+    <string name="ob_copy_command">Copy command</string>
+    <string name="ob_copied">Copied</string>
+    <string name="ob_readme">Open guide</string>
+
+    <!-- Find your hub -->
+    <string name="ob_find_title">Find your hub</string>
+    <string name="ob_find_searching">Looking for hubs on this network…</string>
+    <string name="ob_find_none">No hub found on this network. Enter its address or scan its QR code.</string>
+    <string name="ob_found">On this network</string>
+    <string name="ob_find_other">Other ways to connect</string>
+    <string name="ob_find_again">Search again</string>
+    <string name="ob_badge_setup">New hub — needs setup</string>
+    <string name="ob_address">Enter address</string>
+    <string name="ob_address_hint">host, host:port or https://host</string>
+    <string name="ob_address_invalid">Enter a host name or address, with a port if needed.</string>
+    <string name="ob_address_not_reached">No hub answered at this address. Check the address and that the hub is running.</string>
+    <string name="ob_checking">Checking…</string>
+    <string name="ob_continue">Continue</string>
+    <string name="ob_scan">Scan QR</string>
+    <string name="ob_scan_prompt">Point the camera at the QR code on the other device</string>
+    <string name="ob_scan_wrong">This QR code isn\'t an Ondaero invite. Scan the code from Devices → Add a device.</string>
+    <string name="ob_advanced">Advanced</string>
+    <string name="ob_advanced_fingerprint">Certificate fingerprint: %1$s</string>
+    <string name="ob_advanced_check">Certificate fingerprint to check (optional)</string>
+    <string name="ob_advanced_invalid">The fingerprint is 64 letters and digits. Leave it empty to skip the check.</string>
+
+    <!-- A new hub: set it up -->
+    <string name="ob_setup_title">Set up %1$s</string>
+    <string name="ob_setup_code">Setup code</string>
+    <string name="ob_setup_code_where">Shown in the hub\'s log: docker compose logs hub</string>
+    <string name="ob_your_name">Your name</string>
+    <string name="ob_email_optional">E-mail (optional)</string>
+    <string name="ob_hub_name">Hub name</string>
+    <string name="ob_setup_go">Set up</string>
+    <string name="ob_name_invalid">Enter a name of up to 40 characters.</string>
+    <string name="ob_email_invalid">Check the e-mail address.</string>
+
+    <!-- An existing hub: sign in -->
+    <string name="ob_signin_title">Sign in to %1$s</string>
+    <string name="ob_choice_device">Code from another device</string>
+    <string name="ob_choice_device_about">On a device already connected, open Devices → Add a device.</string>
+    <string name="ob_choice_email">Code by e-mail</string>
+    <string name="ob_choice_email_about">For people with an e-mail on this hub.</string>
+    <string name="ob_choice_invited">I was invited</string>
+    <string name="ob_choice_invited_about">A code from an invite e-mail or from another person.</string>
+    <string name="ob_code_label">Code or link</string>
+    <string name="ob_code_device_hint">Enter the 12-letter code, paste the link, or scan the QR code.</string>
+    <string name="ob_code_invited_hint">Enter the code from the invite, or paste its link.</string>
+    <string name="ob_join_go">Join</string>
+    <string name="ob_link_hub">From the link: %1$s</string>
+    <string name="ob_email_label">E-mail</string>
+    <string name="ob_email_send">Send code</string>
+    <string name="ob_email_sent">If this e-mail belongs to someone on this hub, a code is on its way.</string>
+    <string name="ob_email_code">Code from the e-mail</string>
+    <string name="ob_email_too_many">Too many codes asked for. Wait an hour, or use a code from another device.</string>
+    <string name="ob_email_not_offered">This hub can\'t send e-mail. Use a code from another device.</string>
+    <string name="ob_email_not_reached">Couldn\'t reach the hub. Check the network and try again.</string>
+    <string name="ob_confirm">Confirm on your other device: it shows</string>
+    <string name="ob_confirm_hint">Choose Allow there if the numbers match.</string>
+
+    <!-- Done -->
+    <string name="ob_connected">Connected to %1$s.</string>
+    <plurals name="ob_move_question">
+        <item quantity="one">Move %d task from this device to the hub?</item>
+        <item quantity="other">Move %d tasks from this device to the hub?</item>
+    </plurals>
+    <string name="ob_move_about">Moved tasks sync to your other devices. Kept ones stay in “On this device”.</string>
+    <string name="ob_move">Move</string>
+    <string name="ob_keep">Keep on this device</string>
+    <string name="ob_local_list">On this device</string>
+    <string name="ob_done">Done</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_signed_in">Signed in to %1$s as %2$s</string>
+    <string name="profile_save">Save</string>
+    <string name="profile_saved">Saved.</string>
+    <string name="profile_email_taken">Someone on this hub already uses this e-mail. Enter another one.</string>
+    <string name="profile_invalid">Check the name (up to 40 characters) and the e-mail.</string>
+    <string name="profile_failed">Couldn\'t save. Check the connection and try again.</string>
+    <string name="profile_offline">Your profile can be changed while the hub is connected.</string>
+    <string name="profile_older_hub">Update Ondaero Hub to change your name and e-mail here.</string>
+    <string name="profile_sign_out">Sign out of this hub</string>
+    <string name="profile_sign_out_short">Sign out</string>
+    <string name="profile_sign_out_confirm">Sign out of %1$s? Your tasks stay on this phone but stop syncing. Sign in again with a new code to sync them.</string>
+    <plurals name="profile_local_kept">
+        <item quantity="one">%d task is only on this device</item>
+        <item quantity="other">%d tasks are only on this device</item>
+    </plurals>
+    <string name="profile_move_now">Move to hub</string>
+
+    <!-- Invite a person -->
+    <string name="invite_person">Invite a person</string>
+    <string name="invite_name">Their name</string>
+    <string name="invite_workspace">Workspace (optional)</string>
+    <string name="invite_workspace_none">None</string>
+    <string name="invite_role_editor">Can edit</string>
+    <string name="invite_role_viewer">Can view</string>
+    <string name="invite_create">Create invite</string>
+    <string name="invite_lead">On their phone or computer: Ondaero → Join a hub → I was invited. Enter this code, scan the QR code or open the link.</string>
+    <string name="invite_link">Link</string>
+    <string name="invite_copy">Copy</string>
+    <string name="invite_share">Share</string>
+    <string name="invite_sent">Sent to %1$s</string>
+    <string name="invite_expires">Works once, for 7 days.</string>
+    <string name="invite_failed">Couldn\'t create the invite. Check the name and e-mail and try again.</string>
+    <string name="invite_forbidden">Only the hub\'s owner, or a workspace\'s owner, can invite people.</string>
+    <string name="invite_older_hub">Update Ondaero Hub to invite people.</string>
+    <string name="invite_share_text">%1$s invited you to Ondaero. Open this link on your device, or in Ondaero choose Join a hub → I was invited and enter %2$s.\n%3$s</string>
+
+    <!-- A device asks to join -->
+    <string name="ob_problem_set_up">This hub is already set up — sign in instead.</string>
+    <string name="ob_problem_bad_field">Check your name, e-mail and the hub name, then try again.</string>
+    <string name="device_signed_in">%1$s signed in as %2$s.</string>
+    <string name="device_signed_in_alone">%1$s signed in.</string>
+    <string name="join_review">Review…</string>
+</resources>

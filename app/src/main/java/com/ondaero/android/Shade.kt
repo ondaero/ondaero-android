@@ -78,6 +78,10 @@ object Shade {
                 .putExtra(JoinReceiver.ID, request.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Opens the app, where the join dialog (with "Whose device is it?") is shown over any screen.
+        val review = PendingIntent.getActivity(context, request.id.hashCode(),
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val check = request.check.chunked(3).joinToString(" ")
         val text = context.getString(R.string.join_text, check)
         val builder = Notification.Builder(context, DEVICES_CHANNEL)
@@ -88,8 +92,9 @@ object Shade {
             .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
+            // A quick Deny; Allow only in the app, where the person also says whose device it is.
             .addAction(Notification.Action.Builder(null, context.getString(R.string.join_deny), answer(false)).build())
-            .addAction(Notification.Action.Builder(null, context.getString(R.string.join_allow), answer(true)).build())
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.join_review), review).build())
         try {
             context.getSystemService(NotificationManager::class.java).notify(joinTag(request.id), 1, builder.build())
         } catch (_: SecurityException) {

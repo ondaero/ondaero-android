@@ -23,6 +23,9 @@ class MainActivity : ComponentActivity() {
     /** A tab asked for from outside (a launcher shortcut): its index, and whether to type a new task. */
     private val asked = MutableStateFlow<Pair<Int, Boolean>?>(null)
 
+    /** An ondaero://join link opened on the phone (an invite, a QR code read by another app). */
+    private val joinLink = MutableStateFlow<String?>(null)
+
     /** A task to open, from its reminder's notification. */
     private val openTask = MutableStateFlow<String?>(null)
 
@@ -49,7 +52,7 @@ class MainActivity : ComponentActivity() {
         Shade.channels(this)
         Alarms.channels(this)
         LinkService.instance?.refresh()
-        setContent { IsleTheme { PlannerApp(asked, openTask) } }
+        setContent { IsleTheme { PlannerApp(asked, openTask, joinLink) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -79,6 +82,8 @@ class MainActivity : ComponentActivity() {
             ACTION_NEW_TASK -> asked.value = PlannerTabs.TODAY to true
             ACTION_REMOTE -> asked.value = PlannerTabs.DEVICES to false
             ACTION_OPEN_TASK -> openTask.value = intent.getStringExtra("task")
+            Intent.ACTION_VIEW -> intent.dataString?.takeIf { it.startsWith("ondaero://join", ignoreCase = true) }
+                ?.let { joinLink.value = it }
         }
     }
 
