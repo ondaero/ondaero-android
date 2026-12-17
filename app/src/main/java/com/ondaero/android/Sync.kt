@@ -146,6 +146,8 @@ object Sync {
     private lateinit var app: Context
     /** Changes made while away (tasks, the timer): sent once back. */
     private val waiting = ArrayDeque<String>()
+    /** Task changes the hub has not confirmed (see [TaskOutbox]): kept with the cache, sent whenever the line is up. */
+    private val unsent = LinkedHashMap<String, Long?>()
 
     /** What was last known, read back (for a widget drawn before the line is up). */
     fun warm(context: Context) {
@@ -291,7 +293,12 @@ object Sync {
                 } else {
                     _timer.value = server
                 }
-                _tasks.value = tasksOf(message.getJSONArray("tasks"))
+                synchronized(unsent) {
+                    val (tasks, still) = TaskOutbox.merge(tasksOf(message.getJSONArray("tasks")), _tasks.value, unsent)
+                    _tasks.value = tasks
+                    unsent.clear()
+                    unsent.putAll(still)
+                }
                 message.optJSONObject("settings")?.let { _shared.value = sharedOf(it) }
                 message.optJSONArray("focus_log")?.let { log ->
                     _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
@@ -302,6 +309,7 @@ object Sync {
                 worker.execute {
                     while (waiting.isNotEmpty()) socket?.send(waiting.removeFirst())
                 }
+                sendUnsent()
                 LinkService.instance?.welcomed()
                 keep()
             }
@@ -348,9 +356,11 @@ object Sync {
             }
             "task" -> {
                 if (message.getString("op") == "delete") {
+                    settle(message.getString("id"), message.optLong("updated_ms"))
                     _tasks.value = _tasks.value.filter { it.id != message.getString("id") }
                 } else {
                     val task = taskOf(message.getJSONObject("task"))
+                    settle(task.id, task.updatedMs)
                     val kept = _tasks.value.filter { it.id != task.id }
                     _tasks.value = (kept + task).sortedBy { it.createdMs }
                 }
@@ -517,8 +527,9 @@ object Sync {
     fun deleteTask(task: Task): Long {
         val stamp = stamp(task)
         _tasks.value = _tasks.value.filter { it.id != task.id }
-        send(JSONObject().put("t", "task").put("op", "delete").put("id", task.id).put("updated_ms", stamp),
-            keep = true)
+        synchronized(unsent) { unsent[task.id] = stamp }
+        send(deletion(task.id, stamp))
+        keep()
         return stamp
     }
 
@@ -529,11 +540,37 @@ object Sync {
 
     private fun putTask(task: Task) {
         _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
+        synchronized(unsent) { unsent[task.id] = null }
+        send(putting(task))
+        keep()
+    }
+
+    private fun deletion(id: String, stamp: Long) =
+        JSONObject().put("t", "task").put("op", "delete").put("id", id).put("updated_ms", stamp)
+
+    private fun putting(task: Task): JSONObject {
         val json = JSONObject().put("id", task.id).put("title", task.title).put("done", task.done)
             .put("done_at_ms", if (task.done) task.updatedMs else JSONObject.NULL)
             .put("created_ms", task.createdMs).put("updated_ms", task.updatedMs)
             .put("due_ms", task.dueMs ?: JSONObject.NULL)
-        send(JSONObject().put("t", "task").put("op", "put").put("task", json), keep = true)
+        return JSONObject().put("t", "task").put("op", "put").put("task", json)
+    }
+
+    /** Every unconfirmed task change, again: the hub takes each once, by its stamp. */
+    private fun sendUnsent() {
+        val messages = synchronized(unsent) {
+            unsent.mapNotNull { (id, deletedMs) ->
+                if (deletedMs != null) deletion(id, deletedMs) else _tasks.value.firstOrNull { it.id == id }?.let(::putting)
+            }
+        }
+        messages.forEach { send(it) }
+    }
+
+    /** The hub's word on a task: the phone's change to it is confirmed once the hub has one as new. */
+    private fun settle(id: String, updatedMs: Long) {
+        synchronized(unsent) {
+            if (TaskOutbox.settles(unsent, _tasks.value, id, updatedMs)) unsent.remove(id)
+        }
     }
 
     // Reading the server's JSON
@@ -609,6 +646,9 @@ object Sync {
                 .put("focus_log", JSONArray(_focusLog.value.map {
                     JSONObject().put("end_ms", it.endMs).put("minutes", it.minutes)
                 }))
+                .put("unsent", JSONArray(synchronized(unsent) {
+                    unsent.map { (id, deletedMs) -> JSONObject().put("id", id).put("deleted_ms", deletedMs ?: JSONObject.NULL) }
+                }))
                 .put("moved", timerMovedAway)
                 .put("offset", offsetMs)
             if (timer != null) {
@@ -620,8 +660,12 @@ object Sync {
         }
     }
 
+    /** Read back once a run: after that, the line and the phone's own changes are newer than the cache. */
+    @Volatile private var restored = false
+
     private fun restore() {
-        if (_timer.value != null || _devices.value.isNotEmpty()) return
+        if (restored || _timer.value != null || _devices.value.isNotEmpty()) return
+        restored = true
         val text = app.getSharedPreferences("sync-cache", Context.MODE_PRIVATE).getString("last", null) ?: return
         try {
             val json = JSONObject(text)
@@ -633,6 +677,14 @@ object Sync {
             _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
             json.optJSONObject("timer")?.let { _timer.value = timerOf(it) }
             timerMovedAway = json.optBoolean("moved")
+            json.optJSONArray("unsent")?.let { list ->
+                synchronized(unsent) {
+                    for (i in 0 until list.length()) {
+                        val entry = list.getJSONObject(i)
+                        unsent[entry.getString("id")] = if (entry.isNull("deleted_ms")) null else entry.getLong("deleted_ms")
+                    }
+                }
+            }
         } catch (error: Exception) {
             Log.w(TAG, "cache: ${error.message}")
         }

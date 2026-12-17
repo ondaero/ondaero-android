@@ -58,7 +58,6 @@ import com.ondaero.android.ui.RemoteScreen
 import com.ondaero.android.ui.SettingsScreen
 import com.ondaero.android.ui.TasksScreen
 import androidx.compose.ui.platform.LocalContext
-import com.ondaero.android.ui.ConnectScreen
 import com.ondaero.android.ui.JoinPrompt
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -82,6 +81,8 @@ class MainActivity : ComponentActivity() {
         takeShortcut(intent)
         // Ondaero was Isle Phone: its settings are taken over on the first start, and it may go.
         val moved = Move.needed(this) && Move.fromIsle(this)
+        // The tasks and the rest as last kept: the phone works on its own, with or without a hub.
+        Sync.warm(this)
         if (Hub.configured(this) && Hub.on(this)) LinkService.start(this)
         if (moved) Move.offerRemoval(this)
         setContent { IsleTheme { App(asked) } }
@@ -125,7 +126,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(asked: MutableStateFlow<Pair<Int, Boolean>?>) {
     val look = LocalLook.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    // With no hub the phone is a task list first: it opens on the tasks, and pairing waits in Settings.
+    var tab by rememberSaveable { mutableIntStateOf(if (Hub.configured(context)) 0 else 1) }
     val lists = List(4) { rememberLazyListState() }
     val focus = remember { FocusRequester() }
     var typeTask by remember { mutableStateOf(false) }
@@ -151,19 +154,6 @@ private fun App(asked: MutableStateFlow<Pair<Int, Boolean>?>) {
         top = safe.calculateTopPadding() + 12.dp,
         bottom = safe.calculateBottomPadding() + 104.dp,
     )
-    val context = LocalContext.current
-    var welcomed by rememberSaveable { mutableStateOf(Hub.configured(context)) }
-    if (!welcomed) {
-        Box(Modifier.fillMaxSize()) {
-            Backdrop(depth = 0f, lift = { 0f })
-            ConnectScreen(lists[3], padding.let {
-                PaddingValues(start = it.calculateStartPadding(LayoutDirection.Ltr),
-                    end = it.calculateEndPadding(LayoutDirection.Ltr), top = it.calculateTopPadding(),
-                    bottom = safe.calculateBottomPadding() + 24.dp)
-            }, done = { welcomed = true }, later = { welcomed = true })
-        }
-        return
-    }
     Box(Modifier.fillMaxSize()) {
         // The backdrop drifts as the page changes and the list scrolls (drawn again, not composed again).
         Backdrop(depth = tab.toFloat(), lift = {
