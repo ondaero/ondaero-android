@@ -753,6 +753,15 @@ object Sync {
     private fun putting(task: Task): JSONObject =
         JSONObject().put("t", "task").put("op", "put").put("task", TaskFields.write(task))
 
+    /**
+     * A task's files as the hub just answered (an upload's 201, a removal's 204), here at once; the hub's own put
+     * follows and says the same. Never sent: files are the hub's.
+     */
+    fun attachments(taskId: String, how: (List<Attachment>) -> List<Attachment>) {
+        _tasks.value = _tasks.value.map { if (it.id == taskId) it.copy(attachments = how(it.attachments)) else it }
+        keep()
+    }
+
     /** How many task changes the hub has not confirmed yet. */
     fun pending(): Int = synchronized(unsent) { unsent.size }
 

@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.core.content.FileProvider
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -55,7 +57,14 @@ object TaskFiles {
                     .header("Authorization", "Bearer ${Hub.deviceToken(context)}").post(body).build()
                 client.newCall(request).execute().use { response ->
                     when (response.code) {
-                        201, 200 -> return Result.Done
+                        201, 200 -> {
+                            runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()?.let { j ->
+                                val file = Sync.Attachment(j.optString("id"), j.optString("name", name), j.optLong("size"),
+                                    j.optString("mime", mime), j.optLong("created_ms"), j.optString("by"))
+                                if (file.id.isNotEmpty()) Sync.attachments(taskId) { list -> list.filter { it.id != file.id } + file }
+                            }
+                            return Result.Done
+                        }
                         403 -> return Result.NotAllowed
                         413 -> return Result.TooBig
                         in 400..499 -> return Result.Failed
@@ -96,14 +105,18 @@ object TaskFiles {
         return runCatching { context.startActivity(Intent.createChooser(view, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }
 
-    fun remove(context: Context, file: Sync.Attachment): Boolean {
+    fun remove(context: Context, taskId: String, file: Sync.Attachment): Boolean {
         val client = Hub.http(context) ?: return false
         return Hub.ordered(context).any { address ->
             try {
                 val request = Request.Builder().url("$address/v1/attachments/${file.id}")
                     .header("Authorization", "Bearer ${Hub.deviceToken(context)}").delete().build()
-                client.newCall(request).execute().use { it.isSuccessful }
-            } catch (_: Exception) {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) Log.w("Ondaero", "file removal: ${response.code}")
+                    response.isSuccessful || response.code == 404
+                }.also { gone -> if (gone) Sync.attachments(taskId) { list -> list.filter { it.id != file.id } } }
+            } catch (error: Exception) {
+                Log.w("Ondaero", "file removal: ${error.javaClass.simpleName}")
                 false
             }
         }

@@ -253,7 +253,7 @@ fun FilesBlock(task: Sync.Task) {
                 }
                 if (canChange) IconButton({
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { TaskFiles.remove(context, file) }
+                        val ok = withContext(Dispatchers.IO) { TaskFiles.remove(context, task.id, file) }
                         if (!ok) problem = R.string.pl_file_failed
                     }
                 }) { Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove), tint = palette.secondary) }
