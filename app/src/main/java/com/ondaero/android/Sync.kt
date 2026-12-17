@@ -430,7 +430,7 @@ object Sync {
                     settle(task.id, task.updatedMs)
                     // An older version (the echo of an earlier put, say) never undoes a change the hub has not had yet.
                     val waiting = synchronized(unsent) { unsent.containsKey(task.id) }
-                    if (!(waiting && mine != null && mine.updatedMs > task.updatedMs)) {
+                    if (TeamWire.takes(mine, task, waiting)) {
                         val kept = _tasks.value.filter { it.id != task.id }
                         _tasks.value = (kept + task).sortedBy { it.createdMs }
                     }
@@ -502,10 +502,9 @@ object Sync {
             "comment" -> {
                 if (message.optString("op") == "put") {
                     message.optJSONObject("comment")?.let { c ->
-                        val comment = commentOf(c)
-                        val was = _comments.value[comment.taskId].orEmpty()
+                        val comment = TeamWire.commentOf(c)
                         _comments.value = _comments.value + (comment.taskId to
-                            (was.filter { it.id != comment.id } + comment).sortedBy { it.createdMs })
+                            TeamWire.withComment(_comments.value[comment.taskId].orEmpty(), comment))
                     }
                 } else {
                     val task = message.optString("task_id")
@@ -516,7 +515,7 @@ object Sync {
             "comments" -> {
                 val task = message.optString("task_id")
                 val items = message.optJSONArray("items") ?: JSONArray()
-                _comments.value = _comments.value + (task to (0 until items.length()).map { commentOf(items.getJSONObject(it)) })
+                _comments.value = _comments.value + (task to (0 until items.length()).map { TeamWire.commentOf(items.getJSONObject(it)) })
             }
         }
     }
@@ -847,35 +846,22 @@ object Sync {
         Member(json.optString("space_id"), json.optString("person_id"), json.optString("name"), json.optString("role"))
     private fun memberJson(m: Member) = JSONObject().put("space_id", m.spaceId).put("person_id", m.personId)
         .put("name", m.name).put("role", m.role)
-    private fun commentOf(json: JSONObject) = Comment(
-        json.optString("id"), json.optString("task_id"), json.optString("text"), json.optString("by"),
-        json.optString("by_name"), json.optLong("created_ms"), json.optLong("updated_ms"),
-    )
 
     /** The space a task is in, by its list. */
-    fun spaceOf(task: Task): Space? {
-        val list = _lists.value.firstOrNull { it.id == task.listId } ?: _lists.value.firstOrNull { it.default }
-        return _spaces.value.firstOrNull { it.id == list?.spaceId }
-    }
+    fun spaceOf(task: Task): Space? = TeamWire.spaceOf(task, _lists.value, _spaces.value)
 
     /** Everyone in a task's space who may be given it (owners and editors). */
-    fun assignable(task: Task): List<Member> {
-        val space = spaceOf(task) ?: return emptyList()
-        return _members.value.filter { it.spaceId == space.id && it.role != "viewer" }
-    }
+    fun assignable(task: Task): List<Member> = TeamWire.assignable(task, _lists.value, _spaces.value, _members.value)
 
     /** The comments of a task, asked for again (the answer fills [comments]). */
     fun askComments(taskId: String) = send(JSONObject().put("t", "comments").put("task_id", taskId))
 
     fun putComment(taskId: String, text: String) {
-        val now = System.currentTimeMillis() + offsetMs
-        send(JSONObject().put("t", "comment").put("op", "put").put("comment", JSONObject()
-            .put("id", UUID.randomUUID().toString()).put("task_id", taskId).put("text", text.trim())
-            .put("created_ms", now).put("updated_ms", now)))
+        send(TeamWire.commentPut(UUID.randomUUID().toString(), taskId, text, System.currentTimeMillis() + offsetMs))
     }
 
     fun deleteComment(comment: Comment) =
-        send(JSONObject().put("t", "comment").put("op", "delete").put("id", comment.id))
+        send(TeamWire.commentDelete(comment.id))
 
     private fun listsOf(array: JSONArray) = (0 until array.length()).map { taskListOf(array.getJSONObject(it)) }.sortedBy { it.position }
 

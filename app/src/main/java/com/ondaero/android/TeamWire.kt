@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ondaero.android
+
+import org.json.JSONObject
+
+/**
+ * The team half of the hub's words (0.10.0) with no phone around it: what a comment looks like going out and
+ * coming in, whose a task may be, and whether a task put from the hub replaces the phone's copy. [Sync] sends and
+ * keeps; this decides, so that several devices can be played through it in tests.
+ */
+object TeamWire {
+    /** A new comment from this device; the hub adds who wrote it. */
+    fun commentPut(id: String, taskId: String, text: String, now: Long): JSONObject =
+        JSONObject().put("t", "comment").put("op", "put").put("comment", JSONObject()
+            .put("id", id).put("task_id", taskId).put("text", text.trim())
+            .put("created_ms", now).put("updated_ms", now))
+
+    fun commentDelete(id: String): JSONObject = JSONObject().put("t", "comment").put("op", "delete").put("id", id)
+
+    fun commentOf(json: JSONObject) = Sync.Comment(
+        json.optString("id"), json.optString("task_id"), json.optString("text"), json.optString("by"),
+        json.optString("by_name"), json.optLong("created_ms"), json.optLong("updated_ms"),
+    )
+
+    /** A task's comments with one more (or one changed) from the hub, oldest first. */
+    fun withComment(comments: List<Sync.Comment>, comment: Sync.Comment): List<Sync.Comment> =
+        (comments.filter { it.id != comment.id } + comment).sortedBy { it.createdMs }
+
+    /** The space a task is in: its list's, else the default list's. */
+    fun spaceOf(task: Sync.Task, lists: List<Sync.TaskList>, spaces: List<Sync.Space>): Sync.Space? {
+        val list = lists.firstOrNull { it.id == task.listId } ?: lists.firstOrNull { it.default }
+        return spaces.firstOrNull { it.id == list?.spaceId }
+    }
+
+    /** Everyone in a task's space who may be given it (owners and editors). */
+    fun assignable(task: Sync.Task, lists: List<Sync.TaskList>, spaces: List<Sync.Space>, members: List<Sync.Member>) =
+        spaceOf(task, lists, spaces)?.let { space -> members.filter { it.spaceId == space.id && it.role != "viewer" } }
+            .orEmpty()
+
+    /**
+     * Whether the hub's version of a task replaces the phone's: always, except that an older one (an echo of an
+     * earlier put, say) never undoes a change the hub has not had yet.
+     */
+    fun takes(mine: Sync.Task?, theirs: Sync.Task, waiting: Boolean): Boolean =
+        !(waiting && mine != null && mine.updatedMs > theirs.updatedMs)
+}
