@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_debug_title">Адреса хмари (налагодження)</string>
+    <string name="cloud_debug_url">Адреса хмари</string>
+    <string name="cloud_debug_url_about">Порожньо — хмара Ondaero. Зараз: %1$s</string>
+    <string name="cloud_debug_lan">Звичайний http у локальній мережі</string>
+    <string name="cloud_debug_wrong">Ця адреса в цій збірці не підходить: https, або http до цього комп\'ютера, хоста емулятора чи (з перемикачем) до локальної мережі.</string>
+</resources>

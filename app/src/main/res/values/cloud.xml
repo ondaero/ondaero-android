@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds only: the cloud hub's URL for testing (long press on the version in Settings) -->
+    <string name="cloud_debug_title">Cloud URL (debug)</string>
+    <string name="cloud_debug_url">Cloud URL</string>
+    <string name="cloud_debug_url_about">Empty: Ondaero\'s own. Now: %1$s</string>
+    <string name="cloud_debug_lan">Plain http to the LAN</string>
+    <string name="cloud_debug_wrong">Not an address this build may use: https, or http to this machine, the emulator\'s host or (with the switch) the LAN.</string>
+</resources>

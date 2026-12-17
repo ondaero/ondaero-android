@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.BuildConfig
 import com.ondaero.android.R
 import androidx.compose.ui.res.stringResource
 import com.ondaero.android.Sync
@@ -313,6 +314,9 @@ fun UpdateCard(modifier: Modifier = Modifier) {
         onPauseOrDispose { }
     }
     val installed = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    // Debug builds: a long press on the version opens the cloud URL for testing.
+    var debugCloud by remember { mutableStateOf(false) }
+    if (debugCloud) CloudDebugDialog { debugCloud = false }
     GlassCard(modifier, rows = true) {
         GlassRow(
             available?.let { stringResource(R.string.update_available, it.name) } ?: stringResource(R.string.update_installed, installed.orEmpty()),
@@ -328,6 +332,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 }
             },
             leading = { IconTile(Icons.Rounded.SystemUpdate, if (available != null) palette.good else palette.secondary) },
+            onLongClick = if (BuildConfig.DEBUG) ({ debugCloud = true }) else null,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.rowInset()) {
             if (available != null && !allowed) {

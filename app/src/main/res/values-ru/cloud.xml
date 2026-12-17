@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_debug_title">Адрес облака (отладка)</string>
+    <string name="cloud_debug_url">Адрес облака</string>
+    <string name="cloud_debug_url_about">Пусто — облако Ondaero. Сейчас: %1$s</string>
+    <string name="cloud_debug_lan">Обычный http в локальной сети</string>
+    <string name="cloud_debug_wrong">Этот адрес в этой сборке не подходит: https, или http к этому компьютеру, хосту эмулятора или (с переключателем) к локальной сети.</string>
+</resources>
