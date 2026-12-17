@@ -167,4 +167,18 @@
     <string name="due_pick">Вибрати дату й час…</string>
     <string name="due_remove">Без терміну</string>
     <string name="due_reminder">Нагадування прийде на всі пристрої.</string>
+    <!-- File transfers -->
+    <string name="transfer_sending">Надсилаю на %1$s</string>
+    <string name="transfer_receiving">Приймаю від %1$s</string>
+    <string name="transfer_sent">Надіслано на %1$s</string>
+    <string name="transfer_received">Отримано від %1$s</string>
+    <string name="transfer_not_sent">Не надіслано на %1$s</string>
+    <string name="transfer_not_received">Не отримано від %1$s</string>
+    <string name="transfer_of">%1$s з %2$s</string>
+    <string name="transfers_title">Передачі</string>
+    <string name="transfers_clear">Очистити</string>
+    <string name="transfer_done_out">Надіслано</string>
+    <string name="transfer_done_in">Відкрити</string>
+    <string name="transfer_failed_out">Не надіслано</string>
+    <string name="transfer_failed_in">Не отримано</string>
 </resources>

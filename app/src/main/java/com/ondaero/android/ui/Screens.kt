@@ -128,6 +128,7 @@ fun HomeScreen(state: LazyListState, padding: PaddingValues) {
     val media by Sync.media.collectAsStateWithLifecycle()
     val own by MediaWatcher.now.collectAsStateWithLifecycle()
     val timer by Sync.timer.collectAsStateWithLifecycle()
+    val transfers by com.ondaero.android.Transfers.list.collectAsStateWithLifecycle()
     val names = devices.associate { it.id to it.name }
     val playing = (listOfNotNull(own?.let { "me" to it }) + media.entries
         .filter { it.key != Sync.me }.sortedByDescending { it.value.atMs }.map { it.key to it.value })
@@ -145,6 +146,10 @@ fun HomeScreen(state: LazyListState, padding: PaddingValues) {
                     else Sync.command(device, "media", mapOf("action" to action))
                 }
             }
+        }
+        if (transfers.isNotEmpty()) {
+            item(key = "transfers-title") { TransfersTitle(transfers, Modifier.animateItem()) }
+            item(key = "transfers") { TransfersCard(transfers, Modifier.animateItem()) }
         }
         item(key = "devices-title") { SectionTitle("Устройства", Modifier.animateItem()) }
         item(key = "devices") {

@@ -181,4 +181,20 @@ class TaskListsTest {
         assertEquals("31 Dec", Due.short(at(31, 10), en, zone, today))
         assertEquals("today 18:00", Due.long(at(16, 18), en, zone, today))
     }
+
+    @Test
+    fun transferSizesReadAsPeopleSayThem() {
+        assertEquals("512 B", Transfers.sizeText(512))
+        assertEquals("3.4 KB", Transfers.sizeText(3_400))
+        assertEquals("12 MB", Transfers.sizeText(12_000_000))
+        assertEquals("1.2 GB", Transfers.sizeText(1_200_000_000))
+    }
+
+    @Test
+    fun aTransferSaysHowFarItIs() {
+        val going = Transfers.Transfer(1, Transfers.Way.Out, "a.pdf", "Laptop", size = 2000, done = 500)
+        assertEquals(25, going.percent)
+        assertEquals(1f, going.copy(state = Transfers.State.Done).fraction)
+        assertEquals(0f, going.copy(size = 0).fraction)
+    }
 }

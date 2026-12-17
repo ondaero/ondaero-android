@@ -168,4 +168,18 @@
     <string name="due_pick">Pick date and time…</string>
     <string name="due_remove">No due time</string>
     <string name="due_reminder">A reminder comes to all your devices.</string>
+    <!-- File transfers -->
+    <string name="transfer_sending">Sending to %1$s</string>
+    <string name="transfer_receiving">Receiving from %1$s</string>
+    <string name="transfer_sent">Sent to %1$s</string>
+    <string name="transfer_received">Received from %1$s</string>
+    <string name="transfer_not_sent">Not sent to %1$s</string>
+    <string name="transfer_not_received">Not received from %1$s</string>
+    <string name="transfer_of">%1$s of %2$s</string>
+    <string name="transfers_title">Transfers</string>
+    <string name="transfers_clear">Clear</string>
+    <string name="transfer_done_out">Sent</string>
+    <string name="transfer_done_in">Open</string>
+    <string name="transfer_failed_out">Not sent</string>
+    <string name="transfer_failed_in">Not received</string>
 </resources>

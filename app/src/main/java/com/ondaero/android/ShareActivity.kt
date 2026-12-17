@@ -58,7 +58,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
-import okio.source
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -119,8 +118,9 @@ object Sender {
         // The line may be coming up (the sheet opened with the app closed).
         repeat(40) { if (Sync.status.value != Sync.Status.Online) delay(200) }
         if (Sync.status.value != Sync.Status.Online) return@withContext false
+        val peer = Sync.devices.value.firstOrNull { it.id == to }?.name ?: "device"
         for (uri in shared.files) {
-            val sent = upload(context, uri) ?: return@withContext false
+            val sent = upload(context, uri, peer) ?: return@withContext false
             Sync.command(to, "file", mapOf("id" to sent.getString("id"), "name" to sent.getString("name"),
                 "size" to sent.getLong("size")))
         }
@@ -134,10 +134,7 @@ object Sender {
     }
 
     /** The file put on the server, at the first of its addresses that takes it. */
-    private fun upload(context: Context, uri: Uri): JSONObject? =
-        Hub.ordered(context).firstNotNullOfOrNull { upload(context, uri, it) }
-
-    private fun upload(context: Context, uri: Uri, address: String): JSONObject? {
+    private fun upload(context: Context, uri: Uri, peer: String): JSONObject? {
         val resolver = context.contentResolver
         var name = "file"
         var size = -1L
@@ -147,11 +144,37 @@ object Sender {
                 if (!it.isNull(1)) size = it.getLong(1)
             }
         }
+        val transfer = Transfers.start(context, Transfers.Way.Out, name, peer, maxOf(size, 0))
+        val report = Transfers.reporter(context, transfer)
+        val sent = Hub.ordered(context).firstNotNullOfOrNull { upload(context, uri, it, name, size, report) }
+        Transfers.finish(context, transfer, sent != null, size = sent?.optLong("size")?.takeIf { it > 0 })
+        return sent
+    }
+
+    private fun upload(
+        context: Context,
+        uri: Uri,
+        address: String,
+        name: String,
+        size: Long,
+        report: (Long, Long) -> Unit,
+    ): JSONObject? {
+        val resolver = context.contentResolver
         val body = object : RequestBody() {
             override fun contentType() = resolver.getType(uri)?.toMediaTypeOrNull()
             override fun contentLength() = size
             override fun writeTo(sink: BufferedSink) {
-                resolver.openInputStream(uri)?.use { sink.writeAll(it.source()) }
+                resolver.openInputStream(uri)?.use { input ->
+                    val chunk = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val read = input.read(chunk)
+                        if (read < 0) break
+                        sink.write(chunk, 0, read)
+                        done += read
+                        report(done, if (size > 0) size else done)
+                    }
+                }
             }
         }
         val request = Request.Builder().url("$address/v1/files?name=${Uri.encode(name)}")
@@ -221,8 +244,8 @@ private fun Sheet(shared: Shared, done: () -> Unit) {
                                 scope.launch {
                                     val ok = Sender.send(context, computer.id, shared)
                                     state = if (ok) "Отправлено на «${computer.name}»" else "Не получилось отправить"
-                                    // Kept in the shade too: the sheet closes in a moment.
-                                    Shade.note(context, if (ok) "Отправлено на «${computer.name}»"
+                                    // Kept in the shade too (files have their own note): the sheet closes in a moment.
+                                    if (shared.files.isEmpty()) Shade.note(context, if (ok) "Отправлено на «${computer.name}»"
                                         else "Не отправлено на «${computer.name}»",
                                         if (ok) "Ждёт там в «Загрузках»" else "Сервер не принял — попробуйте ещё раз",
                                         Shade.SHARE_CHANNEL, null)

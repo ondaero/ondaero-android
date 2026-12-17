@@ -167,4 +167,18 @@
     <string name="due_pick">Выбрать дату и время…</string>
     <string name="due_remove">Без срока</string>
     <string name="due_reminder">Напоминание придёт на все устройства.</string>
+    <!-- File transfers -->
+    <string name="transfer_sending">Отправляю на %1$s</string>
+    <string name="transfer_receiving">Принимаю от %1$s</string>
+    <string name="transfer_sent">Отправлено на %1$s</string>
+    <string name="transfer_received">Получено от %1$s</string>
+    <string name="transfer_not_sent">Не отправлено на %1$s</string>
+    <string name="transfer_not_received">Не получено от %1$s</string>
+    <string name="transfer_of">%1$s из %2$s</string>
+    <string name="transfers_title">Передачи</string>
+    <string name="transfers_clear">Очистить</string>
+    <string name="transfer_done_out">Отправлено</string>
+    <string name="transfer_done_in">Открыть</string>
+    <string name="transfer_failed_out">Не отправлено</string>
+    <string name="transfer_failed_in">Не получено</string>
 </resources>

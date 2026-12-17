@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         LookStore.load(this)
+        Transfers.load(this)
         super.onCreate(savedInstanceState)
         // Edge to edge, the bars clear over the glass; their icons follow the theme.
         enableEdgeToEdge(

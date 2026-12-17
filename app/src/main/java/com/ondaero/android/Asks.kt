@@ -41,7 +41,7 @@ object Asks {
             "reply" -> NoteListener.reply(args.optString("key"), args.optString("text"))
             "open" -> took(context, "Ссылка от «${from(args)}»", args.optString("url"), open = args.optString("url"))
             "clip" -> clip(context, args.optString("text"), from(args))
-            "file" -> download(context, args.optString("id"), args.optString("name"), from(args))
+            "file" -> download(context, args.optString("id"), args.optString("name"), from(args), args.optLong("size"))
             else -> return false
         }
         return true
@@ -108,26 +108,31 @@ object Asks {
      * A file from a computer, into Downloads. Fetched here, not by Android's downloader: only this app checks that
      * the hub is the paired one (its pinned certificate).
      */
-    private fun download(context: Context, id: String, name: String, from: String) {
+    private fun download(context: Context, id: String, name: String, from: String, size: Long) {
         val client = Hub.http(context) ?: return
         if (id.isEmpty()) return
-        val shown = name.ifEmpty { "Файл" }
-        took(context, "Файл от «$from»", "$shown · принимаю в «Загрузки»")
+        val transfer = Transfers.start(context, Transfers.Way.In, safeName(name), from, size)
+        val report = Transfers.reporter(context, transfer)
         Thread {
-            val saved = Hub.ordered(context).firstNotNullOfOrNull { address -> fetch(context, client, address, id, name) }
-            if (saved != null) {
-                val open = PendingIntent.getActivity(context, saved.hashCode(),
-                    Intent(Intent.ACTION_VIEW, saved).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-                Shade.note(context, "Файл от «$from» сохранён", "$shown · в «Загрузках»", Shade.SHARE_CHANNEL, open)
-            } else {
-                Shade.note(context, "Файл от «$from» не принят", "$shown · попробуйте отправить ещё раз",
-                    Shade.SHARE_CHANNEL)
+            var got = 0L
+            val saved = Hub.ordered(context).firstNotNullOfOrNull { address ->
+                fetch(context, client, address, id, name) { done, total ->
+                    got = done
+                    report(done, total)
+                }
             }
+            Transfers.finish(context, transfer, saved != null, saved, if (saved != null) got else null)
         }.start()
     }
 
-    private fun fetch(context: Context, client: OkHttpClient, address: String, id: String, name: String): Uri? {
+    private fun fetch(
+        context: Context,
+        client: OkHttpClient,
+        address: String,
+        id: String,
+        name: String,
+        progress: (Long, Long) -> Unit,
+    ): Uri? {
         val resolver = context.contentResolver
         var made: Uri? = null
         return try {
@@ -141,7 +146,22 @@ object Asks {
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
                 made = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-                resolver.openOutputStream(made!!)?.use { out -> response.body?.byteStream()?.copyTo(out) }
+                val body = response.body ?: return null
+                val total = body.contentLength()
+                resolver.openOutputStream(made!!)?.use { out ->
+                    body.byteStream().use { input ->
+                        val chunk = ByteArray(64 * 1024)
+                        var done = 0L
+                        while (true) {
+                            val read = input.read(chunk)
+                            if (read < 0) break
+                            out.write(chunk, 0, read)
+                            done += read
+                            progress(done, if (total > 0) total else done)
+                        }
+                        if (total > 0 && done != total) throw java.io.IOException("cut short at $done of $total")
+                    }
+                } ?: return null
                 resolver.update(made!!, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
                 made
             }
