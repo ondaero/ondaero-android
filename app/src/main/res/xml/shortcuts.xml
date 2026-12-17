@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long press on Ondaero's icon: straight to a new task, or to the remote. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_task"
+        android:shortcutShortLabel="@string/shortcut_task">
+        <intent
+            android:action="com.ondaero.android.NEW_TASK"
+            android:targetClass="com.ondaero.android.MainActivity"
+            android:targetPackage="com.ondaero.android" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="remote"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_remote"
+        android:shortcutShortLabel="@string/shortcut_remote">
+        <intent
+            android:action="com.ondaero.android.REMOTE"
+            android:targetClass="com.ondaero.android.MainActivity"
+            android:targetPackage="com.ondaero.android" />
+    </shortcut>
+</shortcuts>

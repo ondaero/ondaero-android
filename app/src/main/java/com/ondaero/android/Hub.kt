@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ondaero.android
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Which Ondaero Hub this phone belongs to and what it is there, kept on the phone (docs/protocol.md). */
+object Hub {
+    const val PORT = 47801
+    private val json = "application/json".toMediaType()
+
+    fun prefs(context: Context) = context.getSharedPreferences("ondaero", Context.MODE_PRIVATE)
+
+    /** The hub's hosts, tried in turn: those it was paired by, or those of the first version's address lines. */
+    fun hosts(context: Context): List<String> {
+        val own = lines(context, "hub_hosts")
+        if (own.isNotEmpty()) return own
+        return lines(context, "hubs").mapNotNull { hostOf(it) }.distinct()
+    }
+
+    fun port(context: Context) = prefs(context).getInt("hub_port", PORT)
+
+    /** The hub's addresses, always over TLS. */
+    fun addresses(context: Context): List<String> = hosts(context).map { "https://${bracketed(it)}:${port(context)}" }
+
+    /** The addresses for a request now: the one the line is up on first, then the rest in turn. */
+    fun ordered(context: Context): List<String> {
+        val all = addresses(context)
+        val up = Sync.reached?.takeIf { it in all } ?: return all
+        return listOf(up) + (all - up)
+    }
+
+    /** The pinned certificate's fingerprint; empty only while moving from the first version. */
+    fun fingerprint(context: Context): String = prefs(context).getString("fingerprint", "") ?: ""
+
+    fun name(context: Context): String = prefs(context).getString("hub_name", null) ?: "Ondaero Hub"
+
+    /** The first version's shared setup token (only while this phone moves over). */
+    fun setupToken(context: Context): String = (prefs(context).getString("token", "") ?: "").trim()
+
+    /** This phone's own token, given by the hub as it joined. */
+    fun deviceToken(context: Context): String = (prefs(context).getString("device_token", "") ?: "").trim()
+
+    fun role(context: Context): String = prefs(context).getString("role", "owner") ?: "owner"
+
+    fun configured(context: Context) = hosts(context).isNotEmpty() &&
+        (deviceToken(context).isNotEmpty() || setupToken(context).length >= 16)
+
+    fun on(context: Context) = prefs(context).getBoolean("on", true)
+
+    /** What it tells and does, each one switchable in Settings. */
+    enum class Feature(val key: String) {
+        Notes("tell_notes"), Calls("tell_calls"), Battery("tell_battery"), Media("tell_media"), Remote("remote");
+    }
+
+    fun has(context: Context, feature: Feature) = prefs(context).getBoolean(feature.key, true)
+
+    fun deviceName(context: Context): String =
+        prefs(context).getString("name", null)
+            ?: Settings.Global.getString(context.contentResolver, "device_name")
+            ?: Build.MODEL
+
+    fun platform(): String = "Android ${Build.VERSION.RELEASE}"
+
+    fun appVersion(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+
+    /** A client that talks only to the paired hub; null before it is paired. */
+    fun http(context: Context, builder: OkHttpClient.Builder? = null): OkHttpClient? {
+        val pinned = fingerprint(context).ifEmpty { return null }
+        val pin = Trust.Pin(pinned)
+        return if (builder != null) Trust.client(pin, builder) else Trust.client(pin)
+    }
+
+    /** Joined: where the hub is, its certificate, this phone's token. The first version's lines are dropped. */
+    fun keep(
+        context: Context, hosts: List<String>, port: Int, fingerprint: String, name: String, token: String, role: String,
+    ) {
+        prefs(context).edit()
+            .putString("hub_hosts", hosts.joinToString("\n"))
+            .putInt("hub_port", port)
+            .putString("fingerprint", fingerprint)
+            .putString("hub_name", name)
+            .putString("device_token", token)
+            .putString("role", role)
+            .putBoolean("on", true)
+            .remove("hubs")
+            .remove("token")
+            .apply()
+    }
+
+    /** Moved from the first version: the certificate seen on a line this phone's own token opened, kept from now on. */
+    fun pin(context: Context, fingerprint: String, port: Int) {
+        prefs(context).edit()
+            .putString("hub_hosts", hosts(context).joinToString("\n"))
+            .putInt("hub_port", port)
+            .putString("fingerprint", fingerprint)
+            .remove("hubs")
+            .apply()
+    }
+
+    /** This phone forgets the hub (it was removed there, or the person disconnected it). */
+    fun forget(context: Context) {
+        prefs(context).edit()
+            .remove("hub_hosts").remove("hubs").remove("hub_port").remove("fingerprint").remove("hub_name")
+            .remove("device_token").remove("token").remove("role")
+            .apply()
+    }
+
+    fun setHosts(context: Context, hosts: List<String>) {
+        prefs(context).edit().putString("hub_hosts", hosts.mapNotNull { hostOf(it) }.distinct().joinToString("\n"))
+            .apply()
+    }
+
+    /** This phone made a device of the hub with the first version's setup token. Blocking. */
+    fun register(context: Context, client: OkHttpClient, address: String): Boolean {
+        val setup = setupToken(context)
+        if (setup.length < 16) return false
+        val payload = JSONObject().put("name", deviceName(context)).put("kind", "phone").toString()
+        return try {
+            val answer = call(client, Request.Builder().url("$address/v1/register").post(payload.toRequestBody(json))
+                .header("Authorization", "Bearer $setup").build()) ?: return false
+            prefs(context).edit().putString("device_token", answer.getString("token")).apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // What an owner does with the hub. Blocking; each says whether it worked.
+
+    /** An invite for a new device: the code and the QR code's text, or null. */
+    data class Invite(val code: String, val link: String, val seconds: Int)
+
+    fun invite(context: Context): Invite? {
+        val answer = request(context, "POST", "/v1/invites", JSONObject().put("role", "owner")) ?: return null
+        val code = answer.getString("code")
+        val link = Joining.link(code, answer.optString("fingerprint"), hosts(context),
+            answer.optInt("port", port(context)), answer.optString("name"))
+        return Invite(code, link, answer.optInt("expires_in", 600))
+    }
+
+    fun answerJoin(context: Context, joinId: String, allow: Boolean): Boolean =
+        request(context, "POST", "/v1/joins/$joinId", JSONObject().put("allow", allow)) != null
+
+    fun rename(context: Context, deviceId: String, name: String): Boolean =
+        request(context, "PATCH", "/v1/devices/$deviceId", JSONObject().put("name", name)) != null
+
+    fun remove(context: Context, deviceId: String): Boolean =
+        request(context, "DELETE", "/v1/devices/$deviceId", null) != null
+
+    private fun request(context: Context, method: String, path: String, payload: JSONObject?): JSONObject? {
+        val client = http(context) ?: return null
+        val body = payload?.toString()?.toRequestBody(json)
+        for (address in ordered(context)) {
+            try {
+                val request = Request.Builder().url(address + path).method(method, body)
+                    .header("Authorization", "Bearer ${deviceToken(context)}").build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) return JSONObject(response.body?.string().orEmpty().ifEmpty { "{}" })
+                    if (response.code in 400..499) return null
+                }
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return null
+    }
+
+    private fun call(client: OkHttpClient, request: Request): JSONObject? =
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) null else JSONObject(response.body?.string().orEmpty())
+        }
+
+    private fun lines(context: Context, key: String): List<String> =
+        (prefs(context).getString(key, "") ?: "").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+
+    /** "http://10.0.0.5:47800/x", "[fd00::1]:80", "hub.local" → the host alone. */
+    fun hostOf(line: String): String? {
+        var rest = line.trim().substringAfter("://").substringBefore("/").substringBefore("?")
+        if (rest.isEmpty()) return null
+        if (rest.startsWith("[")) return rest.substringAfter("[").substringBefore("]").ifEmpty { null }
+        if (rest.count { it == ':' } == 1) rest = rest.substringBefore(":")
+        return rest.ifEmpty { null }
+    }
+
+    fun bracketed(host: String) = if (':' in host) "[$host]" else host
+
+    fun hostsJson(context: Context): JSONArray = JSONArray(hosts(context))
+}
