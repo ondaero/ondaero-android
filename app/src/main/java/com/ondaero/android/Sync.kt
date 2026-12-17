@@ -258,17 +258,28 @@ object Sync {
         _status.value = Status.Connecting
         val address = addresses[next++ % addresses.size]
         trying = address
-        // Paired: only the hub's own certificate. Moving from the first version: the one seen now, kept once this
-        // phone's own token opened the line and the hub named the same certificate (welcome.tls).
-        val linePin = Trust.Pin(Hub.fingerprint(app).ifEmpty { null })
-        pin = linePin
-        val client = Trust.client(linePin, builder())
+        val client = if (Hub.isCloud(app)) {
+            // A cloud hub: the system's certificates, nothing pinned or learnt (welcome.tls is null there).
+            pin = null
+            Hub.http(app, builder()) ?: run {
+                // Saved as plain http that this build may no longer reach (see Cloud.transport): left alone.
+                _status.value = Status.Refused
+                return
+            }
+        } else {
+            // Paired: only the hub's own certificate. Moving from the first version: the one seen now, kept once this
+            // phone's own token opened the line and the hub named the same certificate (welcome.tls).
+            val linePin = Trust.Pin(Hub.fingerprint(app).ifEmpty { null })
+            pin = linePin
+            Trust.client(linePin, builder())
+        }
         if (Hub.deviceToken(app).isEmpty() && !Hub.register(app, client, address)) {
             _status.value = Status.Refused
             later(wait())
             return
         }
-        val url = address.replaceFirst("https", "wss") + "/v1/ws"
+        // https → wss, and (a hub for testing) http → ws.
+        val url = address.replaceFirst("http", "ws") + "/v1/ws"
         val request = Request.Builder().url(url)
             .header("Authorization", "Bearer ${Hub.deviceToken(app)}")
             .build()

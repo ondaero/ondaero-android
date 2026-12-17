@@ -21,6 +21,9 @@ android {
         targetSdk = 35
         versionCode = 11
         versionName = "0.7.0"
+        // Whether the "Ondaero account" card signs in to the cloud hub (Onboarding.CLOUD_READY). Off until it opens;
+        // a debug build also signs in when its hidden "Cloud URL" setting is set.
+        buildConfigField("boolean", "CLOUD_READY", "false")
     }
 
     buildTypes {
@@ -40,6 +43,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

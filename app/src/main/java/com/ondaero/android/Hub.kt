@@ -2,6 +2,7 @@
 package com.ondaero.android
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,24 +12,43 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Which Ondaero Hub this phone belongs to and what it is there, kept on the phone (docs/protocol.md). */
+/**
+ * Which Ondaero Hub this phone belongs to and what it is there, kept on the phone (docs/protocol.md): a self-hosted
+ * hub by its addresses and pinned certificate, or a cloud hub by its https origin ([HubRecord]).
+ */
 object Hub {
     const val PORT = 47801
     private val json = "application/json".toMediaType()
 
     fun prefs(context: Context) = context.getSharedPreferences("ondaero", Context.MODE_PRIVATE)
 
+    /** The saved hub, of either kind; null with none. */
+    fun record(context: Context): HubRecord? = HubRecord.read(prefs(context).all)
+
+    /** The phone belongs to a cloud hub (an Ondaero account). */
+    fun isCloud(context: Context): Boolean = record(context) is HubRecord.Cloud
+
     /** The hub's hosts, tried in turn: those it was paired by, or those of the first version's address lines. */
-    fun hosts(context: Context): List<String> {
-        val own = lines(context, "hub_hosts")
-        if (own.isNotEmpty()) return own
-        return lines(context, "hubs").mapNotNull { hostOf(it) }.distinct()
+    fun hosts(context: Context): List<String> = when (val record = record(context)) {
+        is HubRecord.SelfHost -> record.hosts
+        is HubRecord.Cloud -> listOfNotNull(Cloud.hostOf(record.origin))
+        null -> emptyList()
     }
 
     fun port(context: Context) = prefs(context).getInt("hub_port", PORT)
 
-    /** The hub's addresses, always over TLS. */
-    fun addresses(context: Context): List<String> = hosts(context).map { "https://${bracketed(it)}:${port(context)}" }
+    /** The hub's addresses: a self-hosted hub's over TLS at its port, a cloud hub's origin. */
+    fun addresses(context: Context): List<String> = when (val record = record(context)) {
+        is HubRecord.Cloud -> listOf(record.origin)
+        else -> hosts(context).map { "https://${bracketed(it)}:${port(context)}" }
+    }
+
+    /** How the saved hub is reached now; null before it is paired, or when it may not be reached (see [Cloud.transport]). */
+    fun transport(context: Context): Cloud.Transport? =
+        record(context)?.let { Cloud.transport(it, BuildConfig.DEBUG, CloudSettings.allowLan(context)) }
+
+    /** The account's e-mail on a cloud hub, as signed in with. */
+    fun accountEmail(context: Context): String? = prefs(context).getString("account_email", null)?.ifBlank { null }
 
     /** The addresses for a request now: the one the line is up on first, then the rest in turn. */
     fun ordered(context: Context): List<String> {
@@ -57,12 +77,18 @@ object Hub {
     fun previousFingerprint(context: Context): String? =
         prefs(context).getString("previous_fingerprint", null)?.takeIf { it.isNotBlank() }
 
+    /** The cloud hub and account this phone signed out of while its tasks stay here: (origin, e-mail). */
+    fun previousCloud(context: Context): Pair<String, String>? {
+        val origin = prefs(context).getString("previous_cloud", null)?.ifBlank { null } ?: return null
+        return origin to prefs(context).getString("previous_account", null).orEmpty()
+    }
+
     /** Tasks kept from a hub whose certificate is not known (left with an earlier version). */
     fun unknownPrevious(context: Context): Boolean =
         previousFingerprint(context) == null && prefs(context).getBoolean("was_paired", false)
 
     internal fun hasPreviousIdentity(context: Context) =
-        !configured(context) && (previousFingerprint(context) != null || unknownPrevious(context))
+        !configured(context) && (previousFingerprint(context) != null || unknownPrevious(context) || previousCloud(context) != null)
 
     fun configured(context: Context) = hosts(context).isNotEmpty() &&
         (deviceToken(context).isNotEmpty() || setupToken(context).length >= 16)
@@ -86,23 +112,24 @@ object Hub {
     fun appVersion(context: Context): String =
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 
-    /** A client that talks only to the paired hub; null before it is paired. */
-    fun http(context: Context, builder: OkHttpClient.Builder? = null): OkHttpClient? {
-        val pinned = fingerprint(context).ifEmpty { return null }
-        val pin = Trust.Pin(pinned)
-        return if (builder != null) Trust.client(pin, builder) else Trust.client(pin)
-    }
+    /** A client that talks only to the paired hub; null before it is paired (or while it may not be reached). */
+    fun http(context: Context, builder: OkHttpClient.Builder? = null): OkHttpClient? =
+        when (val transport = transport(context)) {
+            is Cloud.Transport.Pinned -> Trust.Pin(transport.fingerprint)
+                .let { pin -> if (builder != null) Trust.client(pin, builder) else Trust.client(pin) }
+            Cloud.Transport.System, Cloud.Transport.Plain -> if (builder != null) Trust.system(builder) else Trust.system()
+            null -> null
+        }
 
     /** Joined: where the hub is, its certificate, this phone's token. The first version's lines are dropped. */
     fun keep(
         context: Context, hosts: List<String>, port: Int, fingerprint: String, name: String, token: String, role: String,
     ) {
         prefs(context).edit()
-            .putString("hub_hosts", hosts.joinToString("\n"))
-            .putInt("hub_port", port)
-            .putString("fingerprint", fingerprint)
+            .record(HubRecord.SelfHost(hosts, port, fingerprint))
             .remove("was_paired")
             .remove("previous_fingerprint")
+            .remove("previous_cloud").remove("previous_account").remove("account_email")
             .putString("hub_name", name)
             .putString("device_token", token)
             .putString("role", role)
@@ -110,6 +137,28 @@ object Hub {
             .remove("hubs")
             .remove("token")
             .apply()
+    }
+
+    /** Signed in to a cloud hub at [origin] as the account of [email]. */
+    fun keepCloud(context: Context, origin: String, name: String, token: String, role: String, email: String) {
+        prefs(context).edit()
+            .record(HubRecord.Cloud(origin))
+            .remove("was_paired")
+            .remove("previous_fingerprint")
+            .remove("previous_cloud").remove("previous_account")
+            .putString("account_email", email)
+            .putString("hub_name", name)
+            .putString("device_token", token)
+            .putString("role", role)
+            .putBoolean("on", true)
+            .remove("token")
+            .apply()
+    }
+
+    private fun SharedPreferences.Editor.record(record: HubRecord) = apply {
+        val (put, remove) = HubRecord.write(record)
+        remove.forEach { remove(it) }
+        put.forEach { (key, value) -> if (value is Int) putInt(key, value) else putString(key, value.toString()) }
     }
 
     /** Moved from the first version: the certificate seen on a line this phone's own token opened, kept from now on. */
@@ -124,19 +173,27 @@ object Hub {
 
     /** This phone forgets the hub (it was removed there, or the person disconnected it). */
     fun forget(context: Context) {
-        val left = fingerprint(context).ifBlank { null } ?: previousFingerprint(context)
-        val unknown = left == null && (configured(context) || unknownPrevious(context))
-        prefs(context).edit()
-            .apply { if (left != null) putString("previous_fingerprint", left) else remove("previous_fingerprint") }
-            .putBoolean("was_paired", unknown)
-            .remove("hub_hosts").remove("hubs").remove("hub_port").remove("fingerprint").remove("hub_name")
-            .remove("device_token").remove("token").remove("role")
+        val cloud = record(context) as? HubRecord.Cloud
+        val edit = prefs(context).edit()
+        if (cloud != null) {
+            // The account's tasks stay here: they may go back only to the same account.
+            edit.putString("previous_cloud", cloud.origin).putString("previous_account", accountEmail(context).orEmpty())
+                .remove("previous_fingerprint").putBoolean("was_paired", false)
+        } else {
+            val left = fingerprint(context).ifBlank { null } ?: previousFingerprint(context)
+            val unknown = left == null && (configured(context) || unknownPrevious(context))
+            edit.apply { if (left != null) putString("previous_fingerprint", left) else remove("previous_fingerprint") }
+                .putBoolean("was_paired", unknown)
+        }
+        HubRecord.KEYS.forEach { edit.remove(it) }
+        edit.remove("hub_name").remove("device_token").remove("token").remove("role").remove("account_email")
             .apply()
     }
 
     /** The kept tasks were cleared: any hub may be joined now. */
     fun clearPrevious(context: Context) {
-        prefs(context).edit().remove("previous_fingerprint").remove("was_paired").apply()
+        prefs(context).edit().remove("previous_fingerprint").remove("was_paired").remove("previous_cloud")
+            .remove("previous_account").apply()
     }
 
     /**
@@ -144,7 +201,7 @@ object Hub {
      * identity or send the old credential to a different certificate. Leave saved connection intact on failure.
      */
     internal fun saveVerifiedAddresses(context: Context, endpoints: List<HubEndpoint>): Boolean {
-        if (endpoints.isEmpty() || endpoints.size > 8 || endpoints.map { it.port }.distinct().size != 1) return false
+        if (isCloud(context) || endpoints.isEmpty() || endpoints.size > 8 || endpoints.map { it.port }.distinct().size != 1) return false
         val pinned = HubEndpoint.pin(fingerprint(context)) ?: return false
         val oldToken = deviceToken(context).takeIf { it.isNotBlank() } ?: return false
         val oldAddresses = addresses(context)
@@ -169,7 +226,7 @@ object Hub {
     /** This phone made a device of the hub with the first version's setup token. Blocking. */
     fun register(context: Context, client: OkHttpClient, address: String): Boolean {
         val setup = setupToken(context)
-        if (setup.length < 16) return false
+        if (setup.length < 16 || isCloud(context)) return false
         val payload = JSONObject().put("name", deviceName(context)).put("kind", "phone").toString()
         return try {
             val answer = call(client, Request.Builder().url("$address/v1/register").post(payload.toRequestBody(json))
@@ -189,6 +246,9 @@ object Hub {
     fun invite(context: Context): Invite? {
         val answer = request(context, "POST", "/v1/invites", JSONObject().put("role", "owner")) ?: return null
         val code = answer.getString("code")
+        // A cloud hub makes its own link (`v=3`, with its address).
+        answer.optString("link").takeIf { isCloud(context) && it.isNotEmpty() }
+            ?.let { return Invite(code, it, answer.optInt("expires_in", 600)) }
         val link = Joining.link(code, answer.optString("fingerprint"), hosts(context),
             answer.optInt("port", port(context)), answer.optString("name"))
         return Invite(code, link, answer.optInt("expires_in", 600))
@@ -200,6 +260,8 @@ object Hub {
      */
     fun answerJoin(context: Context, joinId: String, allow: Boolean, personId: String? = null, newPerson: String? = null): Boolean =
         request(context, "POST", "/v1/joins/$joinId", JSONObject().put("allow", allow).apply {
+            // A cloud hub: a device is always its account's (the hub refuses anyone else).
+            if (isCloud(context)) return@apply
             if (allow && personId != null) put("person_id", personId)
             if (allow && !newPerson.isNullOrBlank()) put("new_person", newPerson.trim())
         }) != null
@@ -232,9 +294,6 @@ object Hub {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) null else JSONObject(response.body?.string().orEmpty())
         }
-
-    private fun lines(context: Context, key: String): List<String> =
-        (prefs(context).getString(key, "") ?: "").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
 
     /** "http://10.0.0.5:47800/x", "[fd00::1]:80", "hub.local" → the host alone. */
     fun hostOf(line: String): String? {

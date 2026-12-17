@@ -56,10 +56,13 @@ object Joining {
 
     /**
      * [previous] is the certificate of the hub left behind, null with none; [unknownPrevious] marks tasks kept from
-     * a hub whose certificate this phone no longer knows (left before it was remembered).
+     * a hub whose certificate this phone no longer knows (left before it was remembered); [previousCloud] an Ondaero
+     * account signed out of (its tasks go to no self-hosted hub).
      */
-    fun rejoin(configured: Boolean, previous: String?, unknownPrevious: Boolean, ticket: String?): Rejoin {
+    fun rejoin(configured: Boolean, previous: String?, unknownPrevious: Boolean, ticket: String?,
+        previousCloud: Pair<String, String>? = null): Rejoin {
         if (configured) return Rejoin.Paired
+        if (previousCloud != null) return Rejoin.ClearFirst
         val before = previous?.let(HubEndpoint::pin)
         if (before == null) return if (unknownPrevious) Rejoin.ClearFirst else Rejoin.Fresh
         val offered = ticket?.let(HubEndpoint::pin) ?: return Rejoin.SameHub(before)
@@ -160,7 +163,8 @@ object Joining {
 
     /** What may be done now with a hub of [fingerprint], given what this phone keeps from an earlier hub. */
     private fun allowed(context: Context, fingerprint: String?): Rejoin =
-        rejoin(Hub.configured(context), Hub.previousFingerprint(context), Hub.unknownPrevious(context), fingerprint)
+        rejoin(Hub.configured(context), Hub.previousFingerprint(context), Hub.unknownPrevious(context), fingerprint,
+            Hub.previousCloud(context))
 
     private fun body(context: Context) = JSONObject()
         .put("name", Hub.deviceName(context))

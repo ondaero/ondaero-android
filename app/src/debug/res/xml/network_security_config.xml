@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug builds only: plain http for testing a cloud hub without TLS. This machine and the emulator's host
+    (10.0.2.2) always; a hub on the LAN needs plain http to an address that cannot be listed here, so the base
+    allows it and the app decides (Cloud.plainAllowed: only those hosts, a LAN address only with the hidden debug
+    setting on). The release build's config (src/main) allows no plain http at all.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

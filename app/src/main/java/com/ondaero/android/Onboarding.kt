@@ -18,18 +18,16 @@ object Onboarding {
     /** Ondaero's own hub (the "Ondaero account" card): a public address with a normal, system-trusted certificate. */
     const val CLOUD_HUB = "hub.ondaero.com"
     const val CLOUD_PORT = 443
+    const val CLOUD_ORIGIN = "https://$CLOUD_HUB"
 
     /**
-     * Whether the cloud is open. Until then the "Ondaero account" card has the "Soon" badge and leads to [Stage.Cloud].
-     *
-     * TODO(cloud): when true, the card should go straight to e-mail sign-in ([Stage.Email]) against [CLOUD_HUB] with
-     * no hub step (no discovery, address or fingerprint). That needs the cloud's certificate validated by the system's
-     * roots instead of pinned: today [Joining] and sync pin the certificate first seen, so [Trust] and the saved hub
-     * need a "system-trusted" mode first, and Back from that e-mail step must lead to Welcome, not to signing in.
+     * Whether the cloud is open (the build's flag; shipped false). Until then the "Ondaero account" card has the
+     * "Soon" badge and leads to [Stage.Cloud]; a debug build with its own cloud URL signs in anyway
+     * ([CloudSettings.ready]).
      */
-    const val CLOUD_READY = false
+    val CLOUD_READY: Boolean = BuildConfig.CLOUD_READY
 
-    /** Where Welcome's "Ondaero account" card leads. TODO(cloud): the e-mail sign-in once [CLOUD_READY], see there. */
+    /** Where Welcome's "Ondaero account" card leads. */
     fun cloudCard(): Stage = Stage.Cloud
 
     /** A hub to set up or sign in to: found on this network, typed, or from a link. */
