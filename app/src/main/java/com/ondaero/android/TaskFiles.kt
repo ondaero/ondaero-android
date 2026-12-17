@@ -112,8 +112,8 @@ object TaskFiles {
                 val request = Request.Builder().url("$address/v1/attachments/${file.id}")
                     .header("Authorization", "Bearer ${Hub.deviceToken(context)}").delete().build()
                 client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) Log.w("Ondaero", "file removal: ${response.code}")
-                    response.isSuccessful || response.code == 404
+                    Log.i("Ondaero", "file removal ${file.id.take(6)} on ${taskId.take(8)}: ${response.code}")
+                    response.isSuccessful
                 }.also { gone -> if (gone) Sync.attachments(taskId) { list -> list.filter { it.id != file.id } } }
             } catch (error: Exception) {
                 Log.w("Ondaero", "file removal: ${error.javaClass.simpleName}")
