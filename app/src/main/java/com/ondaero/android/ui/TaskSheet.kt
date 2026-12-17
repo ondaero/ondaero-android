@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Repeat
@@ -165,23 +166,40 @@ fun TaskSheet(
                 Button(::save) { Text(stringResource(R.string.pl_save)) }
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                OutlinedTextField(
+                // Where it is, then the task in large type: the card reads as the task, not as a form.
+                val where = lists.firstOrNull { it.id == draft.listId }?.name ?: lists.firstOrNull { it.default }?.name
+                    ?: stringResource(R.string.pl_default_list)
+                Text(where, style = MaterialTheme.typography.labelLarge, color = palette.secondary)
+                androidx.compose.foundation.text.BasicTextField(
                     draft.title, { draft = draft.copy(title = it); if (it.isNotBlank()) titleMissing = false },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.titleLarge,
-                    placeholder = { Text(stringResource(R.string.pl_title_hint)) },
-                    isError = titleMissing,
-                    supportingText = if (titleMissing) ({ Text(stringResource(R.string.pl_quick_needs_title)) }) else null,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    textStyle = MaterialTheme.typography.headlineMedium.copy(color = palette.text),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    decorationBox = { inner ->
+                        if (draft.title.isEmpty()) Text(stringResource(R.string.pl_title_hint),
+                            style = MaterialTheme.typography.headlineMedium, color = palette.secondary)
+                        inner()
+                    },
                 )
-                Spacer(Modifier.height(8.dp))
+                if (titleMissing) Text(stringResource(R.string.pl_quick_needs_title), color = palette.danger,
+                    style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(10.dp))
+                // The two things done most with an open task, as two large buttons under the thumb's reach.
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),
+                        Icons.Rounded.CheckCircle, Modifier.weight(1f)) {
+                        completed(task)
+                        close()
+                    }
+                    GlassButton(stringResource(R.string.pl_my_day), Icons.Rounded.WbSunny, Modifier.weight(1f),
+                        prominent = draft.myDay) { draft = draft.copy(myDay = !draft.myDay) }
+                }
+                Spacer(Modifier.height(10.dp))
                 ListRow(draft.listId, lists) { draft = draft.copy(listId = it) }
                 DueRow(draft, words, today) { date, time -> draft = draft.copy(dueDate = date, dueTime = time) }
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
-                SheetLine(Icons.Rounded.WbSunny, stringResource(R.string.pl_in_my_day)) {
-                    Switch(draft.myDay, { draft = draft.copy(myDay = it) })
-                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     draft.note, { draft = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
@@ -191,16 +209,10 @@ fun TaskSheet(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton(stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete)) {
-                        completed(task)
-                        close()
-                    }
-                    GlassButton(stringResource(R.string.pl_delete), danger = true) {
-                        deleted(task)
-                        close()
-                    }
-                }
+                TextButton({
+                    deleted(task)
+                    close()
+                }) { Text(stringResource(R.string.pl_delete), color = palette.danger) }
                 Spacer(Modifier.height(24.dp))
             }
         }

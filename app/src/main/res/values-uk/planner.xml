@@ -137,4 +137,16 @@
     <string name="pl_list_name">Назва списку</string>
     <string name="pl_create">Створити</string>
     <string name="pl_list_pending">Чекає на хаб</string>
+    <string name="widget_today_about">Сьогодні: Мій день і терміни; позначити, відкрити, додати</string>
+    <string name="widget_today_light">Сьогодні (світлий)</string>
+    <string name="widget_today_light_about">Сьогодні на світлій картці</string>
+    <string name="widget_bar">Швидке завдання</string>
+    <string name="widget_bar_about">Записати завдання одним дотиком</string>
+    <string name="widget_add">Нове завдання</string>
+    <string name="widget_add_about">Одна кнопка: нове завдання</string>
+    <string name="widget_today_empty">На сьогодні нічого. Натисніть +, щоб додати.</string>
+    <string name="widget_today_count">Сьогодні · %1$d</string>
+    <string name="widget_more">Ще %1$d</string>
+    <string name="pl_remind_later">Пізніше сьогодні</string>
+    <string name="pl_remind_tomorrow_morning">Завтра вранці</string>
 </resources>

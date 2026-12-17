@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -231,6 +233,9 @@ fun QuickAdd(
     var text by remember { mutableStateOf("") }
     var needsTitle by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
+    // A reminder picked before saving, as a moment on this phone's clock; it is reset after each task.
+    var remind by remember { mutableStateOf<Long?>(null) }
+    val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
     val listName = lists.firstOrNull { it.id == target.listId }?.name
         ?: lists.firstOrNull { it.default }?.name ?: stringResource(R.string.pl_default_list)
     val send = {
@@ -240,7 +245,9 @@ fun QuickAdd(
                 text, target.listId, dueDate = target.dueDate?.toString(),
                 planDay = if (target.myDay) LocalDate.now().toString() else null,
             )
+            remind?.let { at -> Sync.change(task) { it.copy(remindAtMs = at + Sync.offsetMs) } }
             text = ""
+            remind = null
             needsTitle = false
             added(task)
         }
@@ -296,6 +303,26 @@ fun QuickAdd(
             )
             IconButton(send) {
                 Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.pl_add), tint = palette.accent)
+            }
+        }
+        // The reminder, chosen right here while typing: later today, this evening, tomorrow morning.
+        if (text.isNotBlank() || remind != null) {
+            val now = java.time.LocalDateTime.now()
+            val later = now.plusHours(3).withMinute(0).withSecond(0).withNano(0).takeIf { it.hour in 8..22 && it.toLocalDate() == now.toLocalDate() }
+            val evening = TaskViews.thisEvening(now, prefs.eveningHour)
+            val morning = TaskViews.tomorrow(now, prefs.morningHour)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOfNotNull(
+                    later?.let { R.string.pl_remind_later to it },
+                    evening?.let { R.string.pl_remind_evening to it },
+                    R.string.pl_remind_tomorrow_morning to morning,
+                ).forEach { (label, at) ->
+                    val ms = TaskViews.millis(at)
+                    androidx.compose.material3.FilterChip(remind == ms, { remind = if (remind == ms) null else ms },
+                        { Text("${stringResource(label)} · ${words.time(at.toLocalTime())}") },
+                        leadingIcon = { Icon(Icons.Rounded.Notifications, null, Modifier.size(16.dp)) })
+                }
             }
         }
         if (needsTitle) {

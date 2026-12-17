@@ -325,7 +325,8 @@ class ShadeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Sync.warm(context)
         if (intent.action == Widgets.ACTION_TOGGLE_TASK) {
-            if (Sync.status.value != Sync.Status.Online) LinkService.start(context)
+            Sync.warm(context)
+            if (Sync.status.value != Sync.Status.Online && Hub.configured(context)) LinkService.start(context)
             val id = intent.getStringExtra(Widgets.EXTRA_TASK)
             Sync.tasks.value.firstOrNull { it.id == id }?.let { Sync.setDone(it, true) }
             Widgets.refresh(context)

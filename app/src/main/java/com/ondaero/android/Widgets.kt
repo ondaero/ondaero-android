@@ -20,8 +20,11 @@ object Widgets {
         val manager = AppWidgetManager.getInstance(context)
         val timers = manager.getAppWidgetIds(ComponentName(context, TimerWidget::class.java))
         if (timers.isNotEmpty()) manager.updateAppWidget(timers, timer(context))
-        val lists = manager.getAppWidgetIds(ComponentName(context, TasksWidget::class.java))
-        if (lists.isNotEmpty()) manager.updateAppWidget(lists, tasks(context))
+        fun ids(kind: Class<*>) = manager.getAppWidgetIds(ComponentName(context, kind))
+        ids(TasksWidget::class.java).takeIf { it.isNotEmpty() }?.let { manager.updateAppWidget(it, today(context, false)) }
+        ids(TasksWidgetLight::class.java).takeIf { it.isNotEmpty() }?.let { manager.updateAppWidget(it, today(context, true)) }
+        ids(BarWidget::class.java).takeIf { it.isNotEmpty() }?.let { manager.updateAppWidget(it, bar(context)) }
+        ids(AddWidget::class.java).takeIf { it.isNotEmpty() }?.let { manager.updateAppWidget(it, add(context)) }
     }
 
     private fun broadcast(context: Context, action: String, code: Int, task: String? = null) =
@@ -68,22 +71,91 @@ object Widgets {
         return views
     }
 
-    private fun tasks(context: Context): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_tasks)
-        views.setOnClickPendingIntent(R.id.root, app(context))
+    /**
+     * Today on the home screen: what the person put in My day, then what is late or due today; the circle completes
+     * a task, its title opens it in the app, + starts a new one with the keyboard up.
+     */
+    private fun today(context: Context, light: Boolean): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_today)
+        val ink = if (light) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()
+        val soft = if (light) 0x991C1C1E.toInt() else 0x99FFFFFF.toInt()
+        views.setInt(R.id.root, "setBackgroundResource", if (light) R.drawable.widget_bg_light else R.drawable.widget_bg)
+        views.setTextColor(R.id.heading, ink)
+        views.setTextColor(R.id.date, soft)
+        views.setTextColor(R.id.empty, soft)
+        val date = java.time.LocalDate.now()
+        val locale = context.resources.configuration.locales[0]
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM")
+        views.setTextViewText(R.id.date, java.time.format.DateTimeFormatter.ofPattern(pattern, locale).format(date)
+            .replaceFirstChar { it.titlecase(locale) })
+        views.setOnClickPendingIntent(R.id.head, app(context))
         views.setOnClickPendingIntent(R.id.add, app(context, MainActivity.ACTION_NEW_TASK))
         views.removeAllViews(R.id.rows)
-        val open = Sync.tasks.value.filter { !it.done }
-            .sortedWith(compareBy<Sync.Task> { it.dueMs ?: Long.MAX_VALUE }.thenBy { it.createdMs }).take(6)
-        for ((index, task) in open.withIndex()) {
-            val row = RemoteViews(context.packageName, R.layout.widget_task_row)
+        val shown = todayTasks(date)
+        val lists = Sync.lists.value
+        for ((index, task) in shown.take(ROWS).withIndex()) {
+            val row = RemoteViews(context.packageName, R.layout.widget_today_row)
             row.setTextViewText(R.id.title, task.title)
-            row.setTextViewText(R.id.due, task.dueMs?.let { Due.short(it - Sync.offsetMs, Due.words(context)) } ?: "")
-            row.setOnClickPendingIntent(R.id.row, broadcast(context, ACTION_TOGGLE_TASK, 40 + index, task.id))
+            row.setTextColor(R.id.title, ink)
+            val list = TaskViews.listOf(task, lists)?.name
+            val late = task.dueDate?.let(TaskFields::dateOf)?.isBefore(date) == true
+            val due = task.dueDate?.let(TaskFields::dateOf)?.let { day ->
+                val time = task.dueTime?.let(TaskFields::timeOf)
+                val dayWord = when (day) {
+                    date -> context.getString(R.string.pl_today)
+                    date.minusDays(1) -> context.getString(R.string.pl_yesterday)
+                    else -> java.time.format.DateTimeFormatter.ofPattern(
+                        android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM"), locale).format(day)
+                }
+                if (time == null) dayWord else "$dayWord ${android.text.format.DateFormat.getTimeFormat(context)
+                    .format(java.util.Date(TaskFields.moment(task.dueDate, task.dueTime) ?: 0))}"
+            }
+            val meta = listOfNotNull(due, list).joinToString(" · ")
+            row.setTextViewText(R.id.meta, meta)
+            row.setTextColor(R.id.meta, if (late) 0xFFFF453A.toInt() else soft)
+            row.setViewVisibility(R.id.meta, if (meta.isEmpty()) View.GONE else View.VISIBLE)
+            row.setOnClickPendingIntent(R.id.check, broadcast(context, ACTION_TOGGLE_TASK, 40 + index, task.id))
+            row.setOnClickPendingIntent(R.id.open, PendingIntent.getActivity(
+                context, 60 + index,
+                Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_TASK).putExtra("task", task.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
             views.addView(R.id.rows, row)
         }
-        views.setViewVisibility(R.id.empty, if (open.isEmpty()) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.empty, if (shown.isEmpty()) View.VISIBLE else View.GONE)
+        val more = shown.size - ROWS
+        views.setViewVisibility(R.id.more, if (more > 0) View.VISIBLE else View.GONE)
+        if (more > 0) {
+            views.setTextViewText(R.id.more, context.getString(R.string.widget_more, more))
+            views.setOnClickPendingIntent(R.id.more, app(context))
+        }
         return views
+    }
+
+    private const val ROWS = 6
+
+    /** My day first (as the person ordered nothing else), then the late and today's, each once. */
+    internal fun todayTasks(today: java.time.LocalDate): List<Sync.Task> {
+        val tasks = Sync.tasks.value
+        val mine = TaskViews.myDay(tasks, today, false)
+        val due = tasks.filter { task ->
+            !task.done && task !in mine && task.dueDate?.let(TaskFields::dateOf)?.let { !it.isAfter(today) } == true
+        }.sortedWith(compareBy({ it.dueDate }, { it.dueTime ?: "99" }))
+        return mine + due
+    }
+
+    /** The quick entry: a tap opens Today with the keyboard up; it says how many are for today. */
+    private fun bar(context: Context): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_bar)
+        views.setOnClickPendingIntent(R.id.root, app(context, MainActivity.ACTION_NEW_TASK))
+        val count = todayTasks(java.time.LocalDate.now()).size
+        views.setTextViewText(R.id.count, if (count > 0) context.getString(R.string.widget_today_count, count) else "")
+        return views
+    }
+
+    private fun add(context: Context): RemoteViews = RemoteViews(context.packageName, R.layout.widget_add).apply {
+        setOnClickPendingIntent(R.id.root, app(context, MainActivity.ACTION_NEW_TASK))
     }
 
     private fun clock(ms: Long): String {
@@ -101,11 +173,32 @@ class TimerWidget : AppWidgetProvider() {
     }
 }
 
-/** The open tasks on the home screen: a tap marks one done. */
+/** Today on the home screen, on dark glass: a tap on the circle marks one done. */
 class TasksWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         Sync.warm(context)
         if (Hub.configured(context) && Hub.on(context)) LinkService.start(context)
         Widgets.refresh(context)
     }
+}
+
+/** Today on a light card. */
+class TasksWidgetLight : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        Sync.warm(context)
+        Widgets.refresh(context)
+    }
+}
+
+/** The quick entry bar (4×1). */
+class BarWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        Sync.warm(context)
+        Widgets.refresh(context)
+    }
+}
+
+/** One button for a new task (1×1). */
+class AddWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.refresh(context)
 }

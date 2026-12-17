@@ -137,4 +137,16 @@
     <string name="pl_list_name">List name</string>
     <string name="pl_create">Create</string>
     <string name="pl_list_pending">Waits for the hub</string>
+    <string name="widget_today_about">Today: My day and what is due; tick off, open, add</string>
+    <string name="widget_today_light">Today (light)</string>
+    <string name="widget_today_light_about">Today on a light card</string>
+    <string name="widget_bar">Quick task</string>
+    <string name="widget_bar_about">Write a task in one tap</string>
+    <string name="widget_add">New task</string>
+    <string name="widget_add_about">One button: a new task</string>
+    <string name="widget_today_empty">Nothing for today. Tap + to add.</string>
+    <string name="widget_today_count">Today · %1$d</string>
+    <string name="widget_more">%1$d more</string>
+    <string name="pl_remind_later">Later today</string>
+    <string name="pl_remind_tomorrow_morning">Tomorrow morning</string>
 </resources>

@@ -137,4 +137,16 @@
     <string name="pl_list_name">Название списка</string>
     <string name="pl_create">Создать</string>
     <string name="pl_list_pending">Ждёт хаба</string>
+    <string name="widget_today_about">Сегодня: Мой день и сроки; отметить, открыть, добавить</string>
+    <string name="widget_today_light">Сегодня (светлый)</string>
+    <string name="widget_today_light_about">Сегодня на светлой карточке</string>
+    <string name="widget_bar">Быстрая задача</string>
+    <string name="widget_bar_about">Записать задачу в одно касание</string>
+    <string name="widget_add">Новая задача</string>
+    <string name="widget_add_about">Одна кнопка: новая задача</string>
+    <string name="widget_today_empty">На сегодня ничего. Нажмите +, чтобы добавить.</string>
+    <string name="widget_today_count">Сегодня · %1$d</string>
+    <string name="widget_more">Ещё %1$d</string>
+    <string name="pl_remind_later">Позже сегодня</string>
+    <string name="pl_remind_tomorrow_morning">Завтра утром</string>
 </resources>

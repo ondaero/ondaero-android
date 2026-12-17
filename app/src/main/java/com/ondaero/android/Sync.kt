@@ -749,6 +749,8 @@ object Sync {
         if (!::app.isInitialized) return
         worker.execute {
             Alarms.sync(app, _tasks.value, offsetMs)
+            // The home screen's widgets follow every change, hub or no hub.
+            runCatching { Widgets.refresh(app) }
             val timer = _timer.value
             val json = JSONObject()
                 .put("devices", JSONArray(_devices.value.map {
