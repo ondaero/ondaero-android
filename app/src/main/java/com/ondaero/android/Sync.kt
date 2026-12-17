@@ -425,10 +425,15 @@ object Sync {
                     _tasks.value = _tasks.value.filter { it.id != message.getString("id") }
                 } else {
                     val json = message.getJSONObject("task")
-                    val task = TaskFields.read(json, _tasks.value.firstOrNull { it.id == json.optString("id") })
+                    val mine = _tasks.value.firstOrNull { it.id == json.optString("id") }
+                    val task = TaskFields.read(json, mine)
                     settle(task.id, task.updatedMs)
-                    val kept = _tasks.value.filter { it.id != task.id }
-                    _tasks.value = (kept + task).sortedBy { it.createdMs }
+                    // An older version (the echo of an earlier put, say) never undoes a change the hub has not had yet.
+                    val waiting = synchronized(unsent) { unsent.containsKey(task.id) }
+                    if (!(waiting && mine != null && mine.updatedMs > task.updatedMs)) {
+                        val kept = _tasks.value.filter { it.id != task.id }
+                        _tasks.value = (kept + task).sortedBy { it.createdMs }
+                    }
                 }
                 keep()
             }

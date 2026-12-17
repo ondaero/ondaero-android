@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -124,15 +126,18 @@ fun TaskSheet(
     val today = LocalDate.now()
     val original = remember(task.id) { draftOf(task, today) }
     var draft by remember(task.id) { mutableStateOf(original) }
+    // A tag or subtask typed and not yet entered: Save takes it too.
+    var tagText by remember(task.id) { mutableStateOf("") }
+    var subtaskText by remember(task.id) { mutableStateOf("") }
     var asking by rememberSaveable { mutableStateOf(false) }
     var titleMissing by remember { mutableStateOf(false) }
     // A space this person only views: the task is shown, nothing in it changes (the hub would drop it anyway).
     val viewOnly = Sync.spaceOf(task)?.role == "viewer"
-    val dirty = !viewOnly && draft != original
+    val dirty = !viewOnly && (draft != original || tagText.isNotBlank() || subtaskText.isNotBlank())
     val sheet = rememberModalBottomSheetState(
         skipPartiallyExpanded = false,
         confirmValueChange = { value ->
-            if (value == SheetValue.Hidden && draft != original) {
+            if (value == SheetValue.Hidden && dirty) {
                 asking = true
                 false
             } else true
@@ -147,7 +152,7 @@ fun TaskSheet(
             titleMissing = true
             return
         }
-        val d = draft
+        val d = draft.copy(tags = withTag(draft.tags, tagText), subtasks = withSubtask(draft.subtasks, subtaskText))
         Sync.change(task) {
             it.copy(
                 title = d.title, listId = d.listId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
@@ -221,8 +226,8 @@ fun TaskSheet(
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
                 AssigneeRow(task, draft.assigneeIds) { draft = draft.copy(assigneeIds = it) }
-                TagsRow(draft.tags) { draft = draft.copy(tags = it) }
-                SubtasksBlock(draft.subtasks) { draft = draft.copy(subtasks = it) }
+                TagsRow(draft.tags, tagText, { tagText = it }) { draft = draft.copy(tags = it) }
+                SubtasksBlock(draft.subtasks, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     draft.note, { draft = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
@@ -244,6 +249,7 @@ fun TaskSheet(
                     close()
                 }) { Text(stringResource(R.string.pl_delete), color = palette.danger) }
                 Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
     }

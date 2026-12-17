@@ -126,13 +126,11 @@ fun AssigneeRow(task: Sync.Task, chosen: List<String>, change: (List<String>) ->
 
 /** Tags: removable chips, and a field that adds one on Enter (# not needed). */
 @Composable
-fun TagsRow(tags: List<String>, change: (List<String>) -> Unit) {
-    var text by remember { mutableStateOf("") }
+fun TagsRow(tags: List<String>, text: String, onText: (String) -> Unit, change: (List<String>) -> Unit) {
     val palette = LocalPalette.current
     val add = {
-        val tag = text.trim().trimStart('#').take(32)
-        if (tag.isNotEmpty() && tags.none { it.equals(tag, ignoreCase = true) } && tags.size < 20) change(tags + tag)
-        text = ""
+        change(withTag(tags, text))
+        onText("")
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Tag, null, tint = palette.secondary)
@@ -143,7 +141,7 @@ fun TagsRow(tags: List<String>, change: (List<String>) -> Unit) {
                     trailingIcon = { Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove), Modifier.size(16.dp)) })
             }
             androidx.compose.foundation.text.BasicTextField(
-                text, { text = it.replace("\n", "") },
+                text, { onText(it.replace("\n", "")) },
                 modifier = Modifier.padding(vertical = 12.dp).width(160.dp),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.text),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
@@ -162,14 +160,11 @@ fun TagsRow(tags: List<String>, change: (List<String>) -> Unit) {
 
 /** Subtasks: tick off, remove, add on Enter; kept with the task and saved with it. */
 @Composable
-fun SubtasksBlock(items: List<Sync.Subtask>, change: (List<Sync.Subtask>) -> Unit) {
+fun SubtasksBlock(items: List<Sync.Subtask>, text: String, onText: (String) -> Unit, change: (List<Sync.Subtask>) -> Unit) {
     val palette = LocalPalette.current
-    var text by remember { mutableStateOf("") }
     val add = {
-        if (text.isNotBlank() && items.size < 100) {
-            change(items + Sync.Subtask(UUID.randomUUID().toString(), text.trim(), false, (items.maxOfOrNull { it.position } ?: -1) + 1))
-        }
-        text = ""
+        change(withSubtask(items, text))
+        onText("")
     }
     Column {
         val done = items.count { it.done }
@@ -193,7 +188,7 @@ fun SubtasksBlock(items: List<Sync.Subtask>, change: (List<Sync.Subtask>) -> Uni
             Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = palette.secondary.copy(alpha = 0.5f),
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp))
             androidx.compose.foundation.text.BasicTextField(
-                text, { text = it.replace("\n", "") },
+                text, { onText(it.replace("\n", "")) },
                 modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.text),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
@@ -324,3 +319,14 @@ fun CommentsBlock(task: Sync.Task) {
         }
     }
 }
+
+/** The tags with one more typed (# not needed), unless it is empty, already there or one too many. */
+fun withTag(tags: List<String>, typed: String): List<String> {
+    val tag = typed.trim().trimStart('#').trim().take(32)
+    return if (tag.isEmpty() || tags.any { it.equals(tag, ignoreCase = true) } || tags.size >= 20) tags else tags + tag
+}
+
+/** The subtasks with one more typed at the end, unless it is empty or the list is full. */
+fun withSubtask(items: List<Sync.Subtask>, typed: String): List<Sync.Subtask> =
+    if (typed.isBlank() || items.size >= 100) items
+    else items + Sync.Subtask(UUID.randomUUID().toString(), typed.trim(), false, (items.maxOfOrNull { it.position } ?: -1) + 1)
