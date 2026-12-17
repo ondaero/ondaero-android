@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
@@ -88,12 +89,17 @@ private data class Draft(
     val dueTime: String?,
     val remindAtMs: Long?,
     val remindRepeat: String?,
+    val pinned: Boolean,
+    val tags: List<String>,
+    val subtasks: List<Sync.Subtask>,
+    val assigneeIds: List<String>,
     val myDay: Boolean,
     val note: String,
 )
 
 private fun draftOf(task: Sync.Task, today: LocalDate) = Draft(
     task.title, task.listId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs), task.remindRepeat,
+    task.pinned, task.tags, task.subtasks, task.assigneeIds,
     task.planDay == today.toString(), task.note,
 )
 
@@ -144,6 +150,7 @@ fun TaskSheet(
                 title = d.title, listId = d.listId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
                 remindAtMs = d.remindAtMs?.plus(Sync.offsetMs),
                 remindRepeat = d.remindRepeat.takeIf { d.remindAtMs != null },
+                pinned = d.pinned, tags = d.tags, subtasks = d.subtasks, assigneeIds = d.assigneeIds,
                 planDay = when {
                     d.myDay == original.myDay -> it.planDay
                     d.myDay -> today.toString()
@@ -163,6 +170,10 @@ fun TaskSheet(
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ if (dirty) asking = true else close() }) { Text(stringResource(R.string.pl_cancel)) }
                 Spacer(Modifier.weight(1f))
+                IconButton({ draft = draft.copy(pinned = !draft.pinned) }) {
+                    Icon(Icons.Rounded.PushPin, stringResource(if (draft.pinned) R.string.pl_unpin else R.string.pl_pin),
+                        tint = if (draft.pinned) palette.accent else palette.secondary)
+                }
                 Button(::save) { Text(stringResource(R.string.pl_save)) }
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -200,6 +211,9 @@ fun TaskSheet(
                 DueRow(draft, words, today) { date, time -> draft = draft.copy(dueDate = date, dueTime = time) }
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
+                AssigneeRow(task, draft.assigneeIds) { draft = draft.copy(assigneeIds = it) }
+                TagsRow(draft.tags) { draft = draft.copy(tags = it) }
+                SubtasksBlock(draft.subtasks) { draft = draft.copy(subtasks = it) }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     draft.note, { draft = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
@@ -208,6 +222,9 @@ fun TaskSheet(
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+                Spacer(Modifier.height(8.dp))
+                FilesBlock(task)
+                CommentsBlock(task)
                 Spacer(Modifier.height(12.dp))
                 TextButton({
                     deleted(task)

@@ -46,7 +46,11 @@ object Sync {
     }
 
     /** A device asking to join, to be let in here (this phone is an owner). */
-    data class JoinRequest(val id: String, val name: String, val kind: String, val platform: String, val check: String)
+    data class JoinRequest(
+        val id: String, val name: String, val kind: String, val platform: String, val check: String,
+        /** Everyone on the hub (0.10.0): the approver picks whose device it is. */
+        val people: List<Person> = emptyList(),
+    )
 
     data class Media(
         val title: String, val artist: String, val app: String, val playing: Boolean,
@@ -83,10 +87,34 @@ object Sync {
         val remindAtMs: Long? = null,
         /** null, or "daily", "weekly", "monthly", "yearly": the reminder comes again (hub 0.9.0). */
         val remindRepeat: String? = null,
+        /** 0.10.0: kept on top of My day day after day; the PC island's "now". */
+        val pinned: Boolean = false,
+        val tags: List<String> = emptyList(),
+        val subtasks: List<Subtask> = emptyList(),
+        /** People of the task's space it is given to (person ids). */
+        val assigneeIds: List<String> = emptyList(),
+        /** Files on the task: the hub's alone, never sent back. */
+        val attachments: List<Attachment> = emptyList(),
+    )
+
+    data class Subtask(val id: String, val title: String, val done: Boolean, val position: Int)
+
+    data class Attachment(val id: String, val name: String, val size: Long, val mime: String, val createdMs: Long, val by: String)
+
+    /** A space of tasks (personal or shared) and this person's role in it: owner, editor or viewer. */
+    data class Space(val id: String, val name: String, val role: String)
+
+    data class Member(val spaceId: String, val personId: String, val name: String, val role: String)
+
+    data class Person(val id: String, val name: String)
+
+    data class Comment(
+        val id: String, val taskId: String, val text: String, val by: String, val byName: String,
+        val createdMs: Long, val updatedMs: Long,
     )
 
     /** A list of tasks at the hub; each person has one `default` list. */
-    data class TaskList(val id: String, val name: String, val position: Int, val default: Boolean, val updatedMs: Long)
+    data class TaskList(val id: String, val name: String, val position: Int, val default: Boolean, val updatedMs: Long, val spaceId: String? = null)
 
     /** What every device shares as settings (the server's SETTINGS): quiet while focusing, the battery's news. */
     data class Shared(
@@ -318,6 +346,7 @@ object Sync {
                     unsent.putAll(still)
                 }
                 message.optJSONArray("lists")?.let { _lists.value = mergeLists(listsOf(it)) }
+                readPeople(message)
                 sendUnsentLists()
                 message.optJSONObject("settings")?.let { _shared.value = sharedOf(it) }
                 message.optJSONArray("focus_log")?.let { log ->
@@ -424,6 +453,9 @@ object Sync {
                 val request = JoinRequest(
                     message.getString("join_id"), message.optString("name"), message.optString("kind"),
                     message.optString("platform"), message.optString("check"),
+                    message.optJSONArray("people")?.let { a ->
+                        (0 until a.length()).map { a.getJSONObject(it) }.map { Person(it.optString("id"), it.optString("name")) }
+                    }.orEmpty(),
                 )
                 _joins.value = _joins.value.filter { it.id != request.id } + request
                 onJoin?.invoke(request)
@@ -431,6 +463,56 @@ object Sync {
                 worker.schedule({ joinDone(request.id) }, seconds, TimeUnit.SECONDS)
             }
             "join_done" -> joinDone(message.getString("join_id"))
+            "space" -> if (message.optString("op") == "put") {
+                message.optJSONObject("space")?.let { s ->
+                    val space = spaceOf(s)
+                    _spaces.value = _spaces.value.filter { it.id != space.id } + space
+                    keep()
+                }
+            }
+            "member" -> {
+                if (message.optString("op") == "put") {
+                    message.optJSONObject("member")?.let { m ->
+                        val member = memberOf(m)
+                        _members.value = _members.value.filter { !(it.spaceId == member.spaceId && it.personId == member.personId) } + member
+                        if (member.personId == _me.value?.id) {
+                            _spaces.value = _spaces.value.map { if (it.id == member.spaceId) it.copy(role = member.role) else it }
+                        }
+                    }
+                } else {
+                    val space = message.optString("space_id")
+                    val person = message.optString("person_id")
+                    _members.value = _members.value.filter { !(it.spaceId == space && it.personId == person) }
+                    // This person left the space: its lists and tasks go from here; the hub sends no deletes.
+                    if (person == _me.value?.id) {
+                        val gone = _lists.value.filter { it.spaceId == space }.map { it.id }.toSet()
+                        _lists.value = _lists.value.filter { it.spaceId != space }
+                        _tasks.value = _tasks.value.filter { it.listId !in gone }
+                        _spaces.value = _spaces.value.filter { it.id != space }
+                        _members.value = _members.value.filter { it.spaceId != space }
+                    }
+                }
+                keep()
+            }
+            "comment" -> {
+                if (message.optString("op") == "put") {
+                    message.optJSONObject("comment")?.let { c ->
+                        val comment = commentOf(c)
+                        val was = _comments.value[comment.taskId].orEmpty()
+                        _comments.value = _comments.value + (comment.taskId to
+                            (was.filter { it.id != comment.id } + comment).sortedBy { it.createdMs })
+                    }
+                } else {
+                    val task = message.optString("task_id")
+                    val id = message.optString("id")
+                    _comments.value = _comments.value.mapValues { (key, list) -> if (key == task || task.isEmpty()) list.filter { it.id != id } else list }
+                }
+            }
+            "comments" -> {
+                val task = message.optString("task_id")
+                val items = message.optJSONArray("items") ?: JSONArray()
+                _comments.value = _comments.value + (task to (0 until items.length()).map { commentOf(items.getJSONObject(it)) })
+            }
         }
     }
 
@@ -450,6 +532,8 @@ object Sync {
             "battery_full" -> app.getString(R.string.note_battery_full) to
                 app.getString(R.string.note_battery_full_text, device, level)
             "reminder" -> app.getString(R.string.note_reminder) to args.optString("title", data.optString("text"))
+            "assigned" -> app.getString(R.string.pl_assigned_title) to
+                listOf(args.optString("title", data.optString("text")), args.optString("by")).filter { it.isNotEmpty() }.joinToString(" · ")
             else -> data.optString("title") to data.optString("text")
         }
     }
@@ -725,15 +809,71 @@ object Sync {
         return (0 until array.length()).map { array.getJSONObject(it) }.map { TaskFields.read(it, byId[it.optString("id")]) }
     }
 
+    // Who's who (hub 0.10.0): this person, their spaces and everyone in them.
+
+    private val _me = MutableStateFlow<Person?>(null)
+    private val _spaces = MutableStateFlow<List<Space>>(emptyList())
+    private val _members = MutableStateFlow<List<Member>>(emptyList())
+    private val _comments = MutableStateFlow<Map<String, List<Comment>>>(emptyMap())
+    val person: StateFlow<Person?> = _me
+    val spaces: StateFlow<List<Space>> = _spaces
+    val members: StateFlow<List<Member>> = _members
+    /** Comments of the tasks opened lately, by task id: asked for when a task opens. */
+    val comments: StateFlow<Map<String, List<Comment>>> = _comments
+
+    private fun readPeople(json: JSONObject) {
+        json.optJSONObject("me")?.let { _me.value = Person(it.optString("person_id"), it.optString("name")) }
+        json.optJSONArray("spaces")?.let { a -> _spaces.value = (0 until a.length()).map { spaceOf(a.getJSONObject(it)) } }
+        json.optJSONArray("members")?.let { a -> _members.value = (0 until a.length()).map { memberOf(a.getJSONObject(it)) } }
+    }
+
+    private fun spaceOf(json: JSONObject) = Space(json.optString("id"), json.optString("name"), json.optString("role"))
+    private fun spaceJson(s: Space) = JSONObject().put("id", s.id).put("name", s.name).put("role", s.role)
+    private fun memberOf(json: JSONObject) =
+        Member(json.optString("space_id"), json.optString("person_id"), json.optString("name"), json.optString("role"))
+    private fun memberJson(m: Member) = JSONObject().put("space_id", m.spaceId).put("person_id", m.personId)
+        .put("name", m.name).put("role", m.role)
+    private fun commentOf(json: JSONObject) = Comment(
+        json.optString("id"), json.optString("task_id"), json.optString("text"), json.optString("by"),
+        json.optString("by_name"), json.optLong("created_ms"), json.optLong("updated_ms"),
+    )
+
+    /** The space a task is in, by its list. */
+    fun spaceOf(task: Task): Space? {
+        val list = _lists.value.firstOrNull { it.id == task.listId } ?: _lists.value.firstOrNull { it.default }
+        return _spaces.value.firstOrNull { it.id == list?.spaceId }
+    }
+
+    /** Everyone in a task's space who may be given it (owners and editors). */
+    fun assignable(task: Task): List<Member> {
+        val space = spaceOf(task) ?: return emptyList()
+        return _members.value.filter { it.spaceId == space.id && it.role != "viewer" }
+    }
+
+    /** The comments of a task, asked for again (the answer fills [comments]). */
+    fun askComments(taskId: String) = send(JSONObject().put("t", "comments").put("task_id", taskId))
+
+    fun putComment(taskId: String, text: String) {
+        val now = System.currentTimeMillis() + offsetMs
+        send(JSONObject().put("t", "comment").put("op", "put").put("comment", JSONObject()
+            .put("id", UUID.randomUUID().toString()).put("task_id", taskId).put("text", text.trim())
+            .put("created_ms", now).put("updated_ms", now)))
+    }
+
+    fun deleteComment(comment: Comment) =
+        send(JSONObject().put("t", "comment").put("op", "delete").put("id", comment.id))
+
     private fun listsOf(array: JSONArray) = (0 until array.length()).map { taskListOf(array.getJSONObject(it)) }.sortedBy { it.position }
 
     private fun taskListOf(json: JSONObject) = TaskList(
         id = json.getString("id"), name = json.optString("name"), position = json.optInt("position"),
         default = json.optBoolean("default"), updatedMs = json.optLong("updated_ms"),
+        spaceId = json.optString("space_id").ifEmpty { null },
     )
 
     private fun listJson(list: TaskList) = JSONObject().put("id", list.id).put("name", list.name)
         .put("position", list.position).put("default", list.default).put("updated_ms", list.updatedMs)
+        .put("space_id", list.spaceId ?: JSONObject.NULL)
 
     private fun sharedOf(json: JSONObject) = Shared(
         focusQuiet = json.optBoolean("focus_quiet", true), batteryLow = json.optInt("battery_low", 20),
@@ -757,7 +897,10 @@ object Sync {
                     JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind)
                         .put("battery", it.battery ?: JSONObject.NULL).put("charging", it.charging)
                 }))
-                .put("tasks", JSONArray(_tasks.value.map(TaskFields::write)))
+                .put("tasks", JSONArray(_tasks.value.map { TaskFields.write(it).put("attachments", TaskFields.attachmentsJson(it)) }))
+                .put("me", _me.value?.let { JSONObject().put("person_id", it.id).put("name", it.name) } ?: JSONObject.NULL)
+                .put("spaces", JSONArray(_spaces.value.map(::spaceJson)))
+                .put("members", JSONArray(_members.value.map(::memberJson)))
                 .put("lists", JSONArray(_lists.value.map(::listJson)))
                 .put("settings", JSONObject().put("focus_quiet", _shared.value.focusQuiet)
                     .put("battery_low", _shared.value.batteryLow).put("battery_full", _shared.value.batteryFull)
@@ -792,6 +935,7 @@ object Sync {
             offsetMs = json.optLong("offset")
             _devices.value = devicesOf(json.getJSONArray("devices")).map { it.copy(online = false) }
             _tasks.value = tasksOf(json.getJSONArray("tasks"), emptyList())
+            readPeople(json)
             json.optJSONArray("lists")?.let { _lists.value = listsOf(it) }
             _shared.value = sharedOf(json.getJSONObject("settings"))
             val log = json.getJSONArray("focus_log")

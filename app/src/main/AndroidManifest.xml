@@ -86,6 +86,17 @@
             </intent-filter>
         </activity>
 
+        <!-- A task's files, handed to the app that opens them. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Home screen widgets. -->
         <receiver
             android:name=".TimerWidget"

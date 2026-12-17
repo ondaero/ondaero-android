@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -424,9 +426,16 @@ fun JoinPrompt() {
     val scope = rememberCoroutineScope()
     val joins by Sync.joins.collectAsStateWithLifecycle()
     val request = joins.firstOrNull() ?: return
+    val me by Sync.person.collectAsStateWithLifecycle()
+    // Whose device: mine (null), someone on the hub, or a new person by name.
+    var owner by remember(request.id) { mutableStateOf<String?>(null) }
+    var newName by remember(request.id) { mutableStateOf("") }
+    var choosing by remember { mutableStateOf(false) }
     fun answer(allow: Boolean) {
         scope.launch {
-            if (withContext(Dispatchers.IO) { Hub.answerJoin(context, request.id, allow) }) Sync.joinDone(request.id)
+            val person = owner?.takeIf { it != NEW_PERSON }
+            val fresh = newName.takeIf { owner == NEW_PERSON }
+            if (withContext(Dispatchers.IO) { Hub.answerJoin(context, request.id, allow, person, fresh) }) Sync.joinDone(request.id)
         }
     }
     AlertDialog(
@@ -444,8 +453,33 @@ fun JoinPrompt() {
                 Text(request.check.chunked(3).joinToString(" "),
                     style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 40.sp),
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                if (request.people.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(R.string.join_whose), color = palette.secondary)
+                    val label = when (owner) {
+                        null -> stringResource(R.string.join_whose_me)
+                        NEW_PERSON -> stringResource(R.string.join_whose_new)
+                        else -> request.people.firstOrNull { it.id == owner }?.name.orEmpty()
+                    }
+                    Box {
+                        TextButton({ choosing = true }) { Text(label) }
+                        DropdownMenu(choosing, { choosing = false }) {
+                            DropdownMenuItem({ Text(stringResource(R.string.join_whose_me)) }, onClick = { owner = null; choosing = false })
+                            request.people.filter { it.id != me?.id }.forEach { person ->
+                                DropdownMenuItem({ Text(person.name) }, onClick = { owner = person.id; choosing = false })
+                            }
+                            DropdownMenuItem({ Text(stringResource(R.string.join_whose_new)) }, onClick = { owner = NEW_PERSON; choosing = false })
+                        }
+                    }
+                    if (owner == NEW_PERSON) {
+                        androidx.compose.material3.OutlinedTextField(newName, { newName = it }, singleLine = true,
+                            label = { Text(stringResource(R.string.join_whose_name)) })
+                    }
+                }
             }
         },
     )
 }
+
+private const val NEW_PERSON = "\u0000new"
 

@@ -32,6 +32,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -188,13 +191,22 @@ fun PlannerTaskRow(
             val list = if (showList) TaskViews.listOf(task, lists)?.name ?: stringResource(R.string.pl_default_list) else null
             val due = words.due(task)
             val late = !task.done && task.dueDate?.let(TaskFields::dateOf)?.isBefore(today) == true
-            if (list != null || due != null || task.remindAtMs != null || task.planDay == today.toString()) {
+            val extra = task.pinned || task.subtasks.isNotEmpty() || task.tags.isNotEmpty() || task.assigneeIds.isNotEmpty() || task.attachments.isNotEmpty()
+            if (extra || list != null || due != null || task.remindAtMs != null || task.planDay == today.toString()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
                     if (list != null) Text(list, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                     if (due != null) Meta(Icons.Rounded.Event, due, if (late) palette.danger else palette.secondary)
                     task.remindAtMs?.let { Meta(Icons.Rounded.Notifications, words.moment(it), palette.accent) }
                     if (task.planDay == today.toString()) Meta(Icons.Rounded.WbSunny, null, palette.accent)
+                    if (task.pinned) Meta(Icons.Rounded.PushPin, null, palette.accent)
+                    if (task.subtasks.isNotEmpty()) Meta(Icons.Rounded.Checklist, "${task.subtasks.count { it.done }}/${task.subtasks.size}", palette.secondary)
+                    if (task.attachments.isNotEmpty()) Meta(Icons.Rounded.AttachFile, "${task.attachments.size}", palette.secondary)
+                    task.tags.take(3).forEach { Text("#$it", style = MaterialTheme.typography.labelMedium.copy(color = palette.accent), maxLines = 1) }
+                    if (task.assigneeIds.isNotEmpty()) {
+                        val people by com.ondaero.android.Sync.members.collectAsStateWithLifecycle()
+                        task.assigneeIds.take(3).forEach { id -> Avatar(people.firstOrNull { it.personId == id }?.name ?: "?", id, 18) }
+                    }
                 }
             }
         }

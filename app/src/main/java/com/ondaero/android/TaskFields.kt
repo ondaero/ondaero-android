@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ondaero.android
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
@@ -67,6 +68,11 @@ object TaskFields {
             planDay = text("plan_day", old?.planDay),
             remindAtMs = long("remind_at_ms", old?.remindAtMs),
             remindRepeat = text("remind_repeat", old?.remindRepeat)?.takeIf { it in REPEATS },
+            pinned = if (json.has("pinned")) json.optBoolean("pinned") else old?.pinned ?: false,
+            tags = if (json.has("tags")) strings(json.optJSONArray("tags")) else old?.tags.orEmpty(),
+            subtasks = if (json.has("subtasks")) subtasksOf(json.optJSONArray("subtasks")) else old?.subtasks.orEmpty(),
+            assigneeIds = if (json.has("assignee_ids")) strings(json.optJSONArray("assignee_ids")) else old?.assigneeIds.orEmpty(),
+            attachments = if (json.has("attachments")) attachmentsOf(json.optJSONArray("attachments")) else old?.attachments.orEmpty(),
         )
     }
 
@@ -83,6 +89,32 @@ object TaskFields {
         .put("plan_day", task.planDay ?: JSONObject.NULL)
         .put("remind_at_ms", task.remindAtMs ?: JSONObject.NULL)
         .put("remind_repeat", task.remindRepeat ?: JSONObject.NULL)
+        .put("pinned", task.pinned)
+        .put("tags", JSONArray(task.tags))
+        .put("subtasks", JSONArray(task.subtasks.map {
+            JSONObject().put("id", it.id).put("title", it.title).put("done", it.done).put("position", it.position)
+        }))
+        .put("assignee_ids", JSONArray(task.assigneeIds))
+
+    private fun strings(array: JSONArray?): List<String> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it).ifEmpty { null } }
+
+    private fun subtasksOf(array: JSONArray?): List<Sync.Subtask> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }.mapIndexed { i, s ->
+            Sync.Subtask(s.optString("id"), s.optString("title"), s.optBoolean("done"), s.optInt("position", i))
+        }.filter { it.id.isNotEmpty() }.sortedBy { it.position }
+
+    private fun attachmentsOf(array: JSONArray?): List<Sync.Attachment> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }.map {
+            Sync.Attachment(it.optString("id"), it.optString("name"), it.optLong("size"), it.optString("mime"),
+                it.optLong("created_ms"), it.optString("by"))
+        }.filter { it.id.isNotEmpty() }
+
+    /** Attachments as kept in the phone's cache (never in a put). */
+    fun attachmentsJson(task: Sync.Task) = JSONArray(task.attachments.map {
+        JSONObject().put("id", it.id).put("name", it.name).put("size", it.size).put("mime", it.mime)
+            .put("created_ms", it.createdMs).put("by", it.by)
+    })
 
     /** A moment's date and time of day here, as the hub writes them. */
     fun split(ms: Long?, zone: ZoneId = ZoneId.systemDefault()): Pair<String?, String?> {

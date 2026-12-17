@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A task's files, fetched for opening in another app: the app's cache only. -->
+<paths>
+    <cache-path name="attachments" path="attachments/" />
+</paths>

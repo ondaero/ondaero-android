@@ -85,4 +85,12 @@ class TaskViewsTest {
         assertEquals(LocalDate.of(2026, 12, 13), TaskViews.weekStart(today, DayOfWeek.SUNDAY))
         assertTrue(TaskViews.on(listOf(task("t", due = today)), today, false).isNotEmpty())
     }
+
+    @Test
+    fun aPinnedTaskStaysInMyDayAndComesFirst() {
+        val pinned = task("pinned", plan = today.minusDays(2)).copy(pinned = true)
+        val tasks = listOf(task("chosen", plan = today), pinned, task("old", plan = today.minusDays(1)))
+        assertEquals(listOf("pinned", "chosen"), TaskViews.myDay(tasks, today, false).map { it.id })
+        assertTrue(TaskViews.suggestions(tasks, today).none { it.id == "pinned" })
+    }
 }

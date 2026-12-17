@@ -21,16 +21,23 @@ object TaskViews {
 
     fun due(task: Sync.Task): LocalDate? = task.dueDate?.let(TaskFields::dateOf)
 
-    /** My day: what the person chose for today, nothing else. */
+    /**
+     * My day: what the person chose for today, nothing else; a pinned task chosen for an earlier day stays until it
+     * is done or unpinned. Pinned ones first.
+     */
     fun myDay(tasks: List<Sync.Task>, today: LocalDate, showDone: Boolean): List<Sync.Task> =
-        tasks.filter { it.planDay == today.toString() && (showDone || !it.done) }.sortedWith(byDue)
+        tasks.filter { task ->
+            val day = task.planDay?.let(TaskFields::dateOf)
+            val chosen = day == today || (task.pinned && !task.done && day != null && day.isBefore(today))
+            chosen && (showDone || !task.done)
+        }.sortedWith(compareByDescending<Sync.Task> { it.pinned }.then(byDue))
 
     /**
      * What My day could take, for the person to pick: open tasks not in it that are late, due today or tomorrow,
      * planned for an earlier day and left. Never added by itself.
      */
     fun suggestions(tasks: List<Sync.Task>, today: LocalDate): List<Sync.Task> = tasks.filter { task ->
-        if (task.done || task.planDay == today.toString()) return@filter false
+        if (task.done || task.planDay == today.toString() || task.pinned) return@filter false
         val due = due(task)
         val leftOver = task.planDay?.let(TaskFields::dateOf)?.isBefore(today) == true
         leftOver || (due != null && !due.isAfter(today.plusDays(1)))

@@ -147,8 +147,15 @@ object Hub {
         return Invite(code, link, answer.optInt("expires_in", 600))
     }
 
-    fun answerJoin(context: Context, joinId: String, allow: Boolean): Boolean =
-        request(context, "POST", "/v1/joins/$joinId", JSONObject().put("allow", allow)) != null
+    /**
+     * Yes or no to a device asking to join. With yes, whose it is (hub 0.10.0): someone on the hub (`personId`), a new
+     * person (`newPerson`), or with neither, the approver's own.
+     */
+    fun answerJoin(context: Context, joinId: String, allow: Boolean, personId: String? = null, newPerson: String? = null): Boolean =
+        request(context, "POST", "/v1/joins/$joinId", JSONObject().put("allow", allow).apply {
+            if (allow && personId != null) put("person_id", personId)
+            if (allow && !newPerson.isNullOrBlank()) put("new_person", newPerson.trim())
+        }) != null
 
     fun rename(context: Context, deviceId: String, name: String): Boolean =
         request(context, "PATCH", "/v1/devices/$deviceId", JSONObject().put("name", name)) != null

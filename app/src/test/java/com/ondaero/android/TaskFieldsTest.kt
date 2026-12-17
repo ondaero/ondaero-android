@@ -80,4 +80,27 @@ class TaskFieldsTest {
         assertEquals("weekly", TaskFields.write(task).getString("remind_repeat"))
         assertNull(TaskFields.read(JSONObject("""{"id":"a","remind_repeat":"often"}"""), null).remindRepeat)
     }
+
+    @Test fun theTeamFieldsAreReadAndWrittenAndFilesNeverSent() {
+        val json = JSONObject("""{"id":"a","title":"t","pinned":true,"tags":["work","x"],
+            "subtasks":[{"id":"s2","title":"b","done":true,"position":1},{"id":"s1","title":"a","done":false,"position":0}],
+            "assignee_ids":["p1"],"attachments":[{"id":"f","name":"n.pdf","size":10,"mime":"application/pdf","created_ms":1,"by":"p1"}]}""")
+        val task = TaskFields.read(json, null)
+        assertEquals(true, task.pinned)
+        assertEquals(listOf("work", "x"), task.tags)
+        assertEquals(listOf("s1", "s2"), task.subtasks.map { it.id })
+        assertEquals(listOf("p1"), task.assigneeIds)
+        assertEquals("n.pdf", task.attachments.single().name)
+        val out = TaskFields.write(task)
+        assertEquals(false, out.has("attachments"))
+        assertEquals("p1", out.getJSONArray("assignee_ids").getString(0))
+        assertEquals(2, out.getJSONArray("subtasks").length())
+    }
+
+    @Test fun anOlderHubKeepsTheTeamFields() {
+        val old = TaskFields.read(JSONObject("""{"id":"a","title":"t","pinned":true,"tags":["w"]}"""), null)
+        val again = TaskFields.read(JSONObject("""{"id":"a","title":"t2","done":true}"""), old)
+        assertEquals(true, again.pinned)
+        assertEquals(listOf("w"), again.tags)
+    }
 }
