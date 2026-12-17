@@ -135,7 +135,7 @@ fun TaskSheet(
     val viewOnly = Sync.spaceOf(task)?.role == "viewer"
     val dirty = !viewOnly && (draft != original || tagText.isNotBlank() || subtaskText.isNotBlank())
     val sheet = rememberModalBottomSheetState(
-        skipPartiallyExpanded = false,
+        skipPartiallyExpanded = true,
         confirmValueChange = { value ->
             if (value == SheetValue.Hidden && dirty) {
                 asking = true
