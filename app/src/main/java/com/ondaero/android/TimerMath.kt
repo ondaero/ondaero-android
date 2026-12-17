@@ -17,8 +17,8 @@ object TimerMath {
     fun idle(config: Sync.TimerConfig = Sync.TimerConfig()) =
         Sync.Timer("idle", false, null, duration(config, "focus"), duration(config, "focus"), 0, config)
 
-    /** `action` (start, pause, stop, skip) at `now` (the server's clock). */
-    fun apply(timer: Sync.Timer, action: String, now: Long): Sync.Timer {
+    /** `action` (start, pause, stop, skip, phase, config) at `now` (the server's clock), as the hub applies it. */
+    fun apply(timer: Sync.Timer, action: String, now: Long, args: Map<String, Any?> = emptyMap()): Sync.Timer {
         val ticked = tick(timer, now)
         return when (action) {
             "start" -> when {
@@ -31,6 +31,16 @@ object TimerMath {
             } else ticked
             "stop" -> idle(ticked.config)
             "skip" -> if (ticked.phase == "idle") ticked else advance(ticked, now, completed = false)
+            "phase" -> when (val phase = args["phase"]) {
+                "idle" -> idle(ticked.config)
+                "focus", "short_break", "long_break" -> enter(ticked, phase as String, now, running = true)
+                else -> ticked
+            }
+            "config" -> {
+                val config = configOf(args)
+                // The phase under way keeps its length; an idle timer shows the new focus at once.
+                if (ticked.phase == "idle") idle(config).copy(completed = ticked.completed) else ticked.copy(config = config)
+            }
             else -> ticked
         }
     }
@@ -68,13 +78,28 @@ object TimerMath {
         )
     }
 
+    /** The config as the hub takes it with "config": every key, as a missing one goes back to its default there. */
+    fun configArgs(config: Sync.TimerConfig): Map<String, Any> = mapOf(
+        "focus_minutes" to config.focus, "short_break_minutes" to config.shortBreak,
+        "long_break_minutes" to config.longBreak, "sessions_before_long_break" to config.sessions,
+        "auto_start_breaks" to config.autoBreaks, "auto_start_focus" to config.autoFocus,
+    )
+
+    /** The hub's Config.of: minutes and sessions 1–240, anything else its default. */
+    fun configOf(args: Map<String, Any?>): Sync.TimerConfig {
+        val base = Sync.TimerConfig()
+        fun count(key: String, default: Int) = (args[key] as? Int)?.takeIf { it in 1..240 } ?: default
+        fun flag(key: String, default: Boolean) = args[key] as? Boolean ?: default
+        return Sync.TimerConfig(
+            count("focus_minutes", base.focus), count("short_break_minutes", base.shortBreak),
+            count("long_break_minutes", base.longBreak), count("sessions_before_long_break", base.sessions),
+            flag("auto_start_breaks", base.autoBreaks), flag("auto_start_focus", base.autoFocus),
+        )
+    }
+
     /** The timer as the server keeps it (Pomodoro.dump), for "set". */
     fun dump(timer: Sync.Timer, now: Long): Map<String, Any?> = mapOf(
-        "config" to mapOf(
-            "focus_minutes" to timer.config.focus, "short_break_minutes" to timer.config.shortBreak,
-            "long_break_minutes" to timer.config.longBreak, "sessions_before_long_break" to timer.config.sessions,
-            "auto_start_breaks" to timer.config.autoBreaks, "auto_start_focus" to timer.config.autoFocus,
-        ),
+        "config" to configArgs(timer.config),
         "phase" to timer.phase,
         "ends_at_ms" to timer.endsAtMs,
         "started_at_ms" to if (timer.running) now else null,

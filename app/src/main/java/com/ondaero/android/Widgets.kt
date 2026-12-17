@@ -46,9 +46,9 @@ object Widgets {
         views.setOnClickPendingIntent(R.id.skip, broadcast(context, Shade.ACTION_SKIP, 31))
         val running = timer?.running == true && timer.endsAtMs != null
         views.setTextViewText(R.id.phase, when {
-            timer == null || timer.phase == "idle" -> "Таймер"
-            running -> Shade.phaseName(timer.phase)
-            else -> "${Shade.phaseName(timer.phase)} · пауза"
+            timer == null || timer.phase == "idle" -> context.getString(R.string.phase_idle)
+            running -> Shade.phaseName(context, timer.phase)
+            else -> context.getString(R.string.shade_timer_paused, Shade.phaseName(context, timer.phase))
         })
         views.setImageViewResource(R.id.toggle, if (running) R.drawable.ic_pause else R.drawable.ic_play)
         views.setViewVisibility(R.id.skip, if (timer == null || timer.phase == "idle") View.GONE else View.VISIBLE)
@@ -78,7 +78,7 @@ object Widgets {
         for ((index, task) in open.withIndex()) {
             val row = RemoteViews(context.packageName, R.layout.widget_task_row)
             row.setTextViewText(R.id.title, task.title)
-            row.setTextViewText(R.id.due, task.dueMs?.let { Due.short(it - Sync.offsetMs) } ?: "")
+            row.setTextViewText(R.id.due, task.dueMs?.let { Due.short(it - Sync.offsetMs, Due.words(context)) } ?: "")
             row.setOnClickPendingIntent(R.id.row, broadcast(context, ACTION_TOGGLE_TASK, 40 + index, task.id))
             views.addView(R.id.rows, row)
         }

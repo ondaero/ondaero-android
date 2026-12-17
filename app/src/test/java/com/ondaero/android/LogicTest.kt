@@ -69,17 +69,18 @@ class TimerMathTest {
 class WordsTest {
     private val zone = ZoneId.of("Europe/Kyiv")
     private val today = LocalDate.of(2026, 12, 16)
+    private val ru = Due.Words(java.util.Locale.forLanguageTag("ru"), "сегодня", "завтра", "вчера")
 
     private fun at(day: Int, hour: Int, minute: Int) =
         ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
     @Test
     fun dueTimesInWords() {
-        assertEquals("18:00", Due.short(at(16, 18, 0), zone, today))
-        assertEquals("сегодня 18:00", Due.long(at(16, 18, 0), zone, today))
-        assertEquals("завтра 9:30", Due.short(at(17, 9, 30), zone, today))
-        assertTrue(Due.short(at(19, 14, 0), zone, today).endsWith("14:00"))
-        assertEquals("31 дек", Due.short(at(31, 10, 0), zone, today))
+        assertEquals("18:00", Due.short(at(16, 18, 0), ru, zone, today))
+        assertEquals("сегодня 18:00", Due.long(at(16, 18, 0), ru, zone, today))
+        assertEquals("завтра 9:30", Due.short(at(17, 9, 30), ru, zone, today))
+        assertTrue(Due.short(at(19, 14, 0), ru, zone, today).endsWith("14:00"))
+        assertEquals("31 дек", Due.short(at(31, 10, 0), ru, zone, today))
     }
 
     @Test
@@ -98,5 +99,86 @@ class WordsTest {
         assertFalse(Asks.link("see https://example.com"))
         assertEquals("a_b_.txt", Asks.safeName("a/b:.txt"))
         assertNull(null)
+    }
+}
+
+class TimerChoicesTest {
+    private val config = Sync.TimerConfig(focus = 25, shortBreak = 5, longBreak = 15, sessions = 4)
+
+    @Test
+    fun aPhaseStartsAtOnce() {
+        val timer = TimerMath.apply(TimerMath.idle(config), "phase", 1_000, mapOf("phase" to "long_break"))
+        assertEquals("long_break", timer.phase)
+        assertTrue(timer.running)
+        assertEquals(1_000 + 15 * 60_000L, timer.endsAtMs)
+        assertEquals("idle", TimerMath.apply(timer, "phase", 2_000, mapOf("phase" to "idle")).phase)
+        assertEquals(timer, TimerMath.apply(timer, "phase", 1_000, mapOf("phase" to "nap")))
+    }
+
+    @Test
+    fun newLengthsAsTheHubTakesThem() {
+        val wanted = config.copy(focus = 50, shortBreak = 10, autoFocus = true)
+        val idle = TimerMath.apply(TimerMath.idle(config), "config", 0, TimerMath.configArgs(wanted))
+        assertEquals(wanted, idle.config)
+        assertEquals(50 * 60_000L, idle.remainingMs)
+        // A phase under way keeps its length.
+        val running = TimerMath.apply(TimerMath.idle(config), "start", 0)
+        val changed = TimerMath.apply(running, "config", 0, TimerMath.configArgs(wanted))
+        assertEquals(25 * 60_000L, changed.endsAtMs)
+        assertEquals(50, changed.config.focus)
+        // Out of range or missing: the default, as the hub's Config.of.
+        assertEquals(Sync.TimerConfig(), TimerMath.configOf(mapOf("focus_minutes" to 0, "short_break_minutes" to 500)))
+    }
+
+    @Test
+    fun stepsLandOnTheirMultiples() {
+        assertEquals(30, com.ondaero.android.ui.stepped(25, true, 5, 5..180))
+        assertEquals(25, com.ondaero.android.ui.stepped(27, false, 5, 5..180))
+        assertEquals(5, com.ondaero.android.ui.stepped(5, false, 5, 5..180))
+        assertEquals(12, com.ondaero.android.ui.stepped(12, true, 1, 1..12))
+    }
+}
+
+class TaskListsTest {
+    private val zone = ZoneId.of("Europe/Kyiv")
+    private fun at(day: Int, hour: Int, minute: Int = 0) =
+        ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    private fun task(id: String, due: Long? = null, done: Boolean = false, created: Long = 0, updated: Long = 0) =
+        Sync.Task(id, id, done, created, updated, due)
+
+    @Test
+    fun todayLaterUndatedAndDone() {
+        val now = at(16, 12)
+        val tasks = listOf(
+            task("late", at(15, 9)), task("tonight", at(16, 20)), task("tomorrow", at(17, 9)),
+            task("next", at(23, 9)), task("old", created = 1), task("new", created = 2),
+            task("done1", done = true, updated = 5), task("done2", at(16, 8), done = true, updated = 9),
+            task("new"),
+        )
+        val sections = TaskLists.sections(tasks, now, 0, zone)
+        assertEquals(listOf("late", "tonight"), sections.today.map { it.id })
+        assertEquals(listOf("tomorrow", "next"), sections.later.map { it.id })
+        assertEquals(listOf("new", "old"), sections.undated.map { it.id })
+        assertEquals(listOf("done2", "done1"), sections.done.map { it.id })
+    }
+
+    @Test
+    fun quickDueTimes() {
+        assertEquals(at(16, 18), Due.evening(at(16, 12), zone))
+        assertNull("no evening an hour before it", Due.evening(at(16, 17, 30), zone))
+        assertEquals(at(17, 9), Due.tomorrow(at(16, 23, 50), zone))
+        // 16 Dec 2026 is a Wednesday: the next Monday is the 21st.
+        assertEquals(at(21, 9), Due.nextWeek(at(16, 12), zone))
+        assertEquals(at(28, 9), Due.nextWeek(at(21, 8), zone))
+    }
+
+    @Test
+    fun dueWordsInEnglish() {
+        val en = Due.Words(java.util.Locale.ENGLISH, "today", "tomorrow", "yesterday")
+        val today = LocalDate.of(2026, 12, 16)
+        assertEquals("tomorrow 9:00", Due.short(at(17, 9), en, zone, today))
+        assertEquals("31 Dec", Due.short(at(31, 10), en, zone, today))
+        assertEquals("today 18:00", Due.long(at(16, 18), en, zone, today))
     }
 }

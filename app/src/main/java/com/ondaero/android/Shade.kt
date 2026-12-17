@@ -133,7 +133,7 @@ object Shade {
         }
         when {
             timer != null -> {
-                val name = phaseName(timer.phase)
+                val name = phaseName(context, timer.phase)
                 if (timer.running && timer.endsAtMs != null) {
                     // The system counts down by itself: no update each second.
                     builder.setContentTitle(name)
@@ -141,11 +141,13 @@ object Shade {
                         .setChronometerCountDown(true)
                         .setWhen(timer.endsAtMs - Sync.offsetMs)
                         .setShowWhen(true)
-                    builder.setSubText("до ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timer.endsAtMs - Sync.offsetMs))}")
+                    builder.setSubText(context.getString(R.string.shade_timer_until,
+                        DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timer.endsAtMs - Sync.offsetMs))))
                 } else {
-                    builder.setContentTitle("$name · пауза").setSubText("осталось ${clock(timer.remainingMs)}")
+                    builder.setContentTitle(context.getString(R.string.shade_timer_paused, name))
+                        .setSubText(context.getString(R.string.shade_timer_left, clock(timer.remainingMs)))
                 }
-                builder.setContentText(music ?: "Общий таймер на всех устройствах")
+                builder.setContentText(music ?: context.getString(R.string.shade_timer_shared))
             }
             music != null -> builder.setContentTitle(song.third.title)
                 .setContentText("${song.third.artist.ifEmpty { song.third.app }} · на ${song.second}")
@@ -155,17 +157,17 @@ object Shade {
         if (timer?.running == true && timer.endsAtMs != null) {
             // A Live Update (Android 16+): the countdown as a chip in the status bar and on the lock screen. Only while
             // a phase runs, as the system asks of them.
-            builder.setStyle(Notification.BigTextStyle().bigText(music ?: "Общий таймер на всех устройствах"))
+            builder.setStyle(Notification.BigTextStyle().bigText(music ?: context.getString(R.string.shade_timer_shared)))
             builder.addExtras(android.os.Bundle().apply {
                 putBoolean("android.requestPromotedOngoing", true)
-                putString("android.shortCriticalText", shortName(timer.phase))
+                putString("android.shortCriticalText", shortName(context, timer.phase))
             })
         }
         // The lock screen shows the timer, not what plays.
         builder.setVisibility(Notification.VISIBILITY_PRIVATE)
         builder.setPublicVersion(
             Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_island)
-                .setContentTitle(timer?.let { phaseName(it.phase) } ?: "Ondaero")
+                .setContentTitle(timer?.let { phaseName(context, it.phase) } ?: "Ondaero")
                 .apply {
                     if (timer?.running == true && timer.endsAtMs != null) {
                         setUsesChronometer(true).setChronometerCountDown(true).setWhen(timer.endsAtMs - Sync.offsetMs)
@@ -174,7 +176,11 @@ object Shade {
                 }
                 .build()
         )
-        for (action in look.actions.sortedBy { it.ordinal }) {
+        // While the timer is under way, its own buttons come first (pause or resume, skip), then the person's others.
+        val chosen = look.actions.sortedBy { it.ordinal }
+        val order = if (timer != null) listOf(QuickAction.Timer, QuickAction.Skip) + (chosen - QuickAction.Timer - QuickAction.Skip)
+        else chosen
+        for (action in order) {
             val built = action(context, action, Sync.timer.value, song?.third) ?: continue
             builder.addAction(built)
             if (builder.build().actions.size >= 3) break
@@ -192,10 +198,14 @@ object Shade {
         return when (action) {
             QuickAction.Timer -> Notification.Action.Builder(
                 icon(if (timer?.running == true) R.drawable.ic_pause else R.drawable.ic_play),
-                if (timer?.running == true) "Пауза" else "Таймер", pending(ACTION_TIMER, 10),
+                context.getString(when {
+                    timer?.running == true -> R.string.timer_pause
+                    timer == null || timer.phase == "idle" -> R.string.timer_start
+                    else -> R.string.timer_resume
+                }), pending(ACTION_TIMER, 10),
             ).build()
             QuickAction.Skip -> timer?.takeIf { it.phase != "idle" }?.let {
-                Notification.Action.Builder(icon(R.drawable.ic_skip), "Дальше", pending(ACTION_SKIP, 11)).build()
+                Notification.Action.Builder(icon(R.drawable.ic_skip), context.getString(R.string.timer_skip), pending(ACTION_SKIP, 11)).build()
             }
             QuickAction.Music -> song?.let {
                 Notification.Action.Builder(icon(if (it.playing) R.drawable.ic_pause else R.drawable.ic_play),
@@ -215,14 +225,11 @@ object Shade {
     /** A phase of the timer has ended. */
     fun phaseEnded(context: Context, finished: String, next: Sync.Timer) {
         if (!LookStore.load(context).phaseAlerts) return
-        val title = when (finished) {
-            "focus" -> "Фокус окончен"
-            else -> "Перерыв окончен"
-        }
+        val title = context.getString(if (finished == "focus") R.string.phase_ended_focus else R.string.phase_ended_break)
         val text = when {
-            next.running -> "${phaseName(next.phase)} уже идёт"
-            next.phase == "idle" -> "Таймер остановлен"
-            else -> "Дальше — ${phaseName(next.phase).lowercase()}"
+            next.running -> context.getString(R.string.phase_ended_running, phaseName(context, next.phase))
+            next.phase == "idle" -> context.getString(R.string.phase_ended_stopped)
+            else -> context.getString(R.string.phase_ended_next, phaseName(context, next.phase))
         }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(context, PHASE_CHANNEL)
@@ -234,7 +241,8 @@ object Shade {
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
         if (!next.running && next.phase != "idle") {
-            builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_play), "Начать",
+            builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_play),
+                context.getString(R.string.timer_start),
                 PendingIntent.getBroadcast(context, 20, Intent(context, ShadeReceiver::class.java).setAction(ACTION_TIMER),
                     PendingIntent.FLAG_IMMUTABLE)).build())
         }
@@ -270,18 +278,13 @@ object Shade {
         }
     }
 
-    private fun shortName(phase: String) = when (phase) {
-        "focus" -> "Фокус"
-        "long_break", "short_break" -> "Отдых"
+    private fun shortName(context: Context, phase: String) = when (phase) {
+        "focus" -> context.getString(R.string.phase_focus)
+        "long_break", "short_break" -> context.getString(R.string.phase_rest)
         else -> "Ondaero"
     }
 
-    fun phaseName(phase: String) = when (phase) {
-        "focus" -> "Фокус"
-        "short_break" -> "Перерыв"
-        "long_break" -> "Длинный перерыв"
-        else -> "Таймер"
-    }
+    fun phaseName(context: Context, phase: String): String = context.getString(com.ondaero.android.ui.phaseText(phase))
 
     private fun clock(ms: Long): String {
         val seconds = (ms + 999) / 1000
@@ -367,23 +370,24 @@ class TimerTile : TileService() {
         tile.icon = Icon.createWithResource(this, R.drawable.ic_timer)
         when {
             timer == null || Sync.status.value != Sync.Status.Online && timer.phase == "idle" -> {
-                tile.label = "Таймер"
-                tile.subtitle = if (timer == null) "Нет связи" else "Не запущен"
+                tile.label = getString(R.string.phase_idle)
+                tile.subtitle = getString(if (timer == null) R.string.tile_no_link else R.string.tile_not_started)
                 tile.state = Tile.STATE_INACTIVE
             }
             timer.running && timer.endsAtMs != null -> {
-                tile.label = Shade.phaseName(timer.phase)
-                tile.subtitle = "до " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timer.endsAtMs - Sync.offsetMs))
+                tile.label = Shade.phaseName(this, timer.phase)
+                tile.subtitle = getString(R.string.shade_timer_until,
+                    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timer.endsAtMs - Sync.offsetMs)))
                 tile.state = Tile.STATE_ACTIVE
             }
             timer.phase == "idle" -> {
-                tile.label = "Таймер"
-                tile.subtitle = "${timer.config.focus} мин фокуса"
+                tile.label = getString(R.string.phase_idle)
+                tile.subtitle = getString(R.string.tile_focus_min, timer.config.focus)
                 tile.state = Tile.STATE_INACTIVE
             }
             else -> {
-                tile.label = Shade.phaseName(timer.phase)
-                tile.subtitle = "Пауза"
+                tile.label = Shade.phaseName(this, timer.phase)
+                tile.subtitle = getString(R.string.timer_paused)
                 tile.state = Tile.STATE_INACTIVE
             }
         }

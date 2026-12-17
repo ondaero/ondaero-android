@@ -459,7 +459,7 @@ object Sync {
         if (_status.value != Status.Online) {
             // The server away: the phone counts by itself, and tells it once back.
             val now = System.currentTimeMillis() + offsetMs
-            _timer.value = TimerMath.apply(_timer.value ?: TimerMath.idle(), action, now)
+            _timer.value = TimerMath.apply(_timer.value ?: TimerMath.idle(), action, now, args)
             timerMovedAway = true
             keep()
             return
@@ -499,20 +499,31 @@ object Sync {
 
     fun setDue(task: Task, dueMs: Long?) = putTask(task.copy(dueMs = dueMs, updatedMs = stamp(task)))
 
-    fun addTask(title: String) {
+    /** A new task; `dueMs` by the server's clock. */
+    fun addTask(title: String, dueMs: Long? = null) {
         val now = System.currentTimeMillis() + offsetMs
-        putTask(Task(UUID.randomUUID().toString(), title.trim(), false, now, now))
+        putTask(Task(UUID.randomUUID().toString(), title.trim(), false, now, now, dueMs))
     }
 
     fun setDone(task: Task, done: Boolean) = putTask(task.copy(done = done, updatedMs = stamp(task)))
 
     fun rename(task: Task, title: String) = putTask(task.copy(title = title.trim(), updatedMs = stamp(task)))
 
-    fun deleteTask(task: Task) {
+    /** Its title and due time at once (`dueMs` by the server's clock), as one change. */
+    fun editTask(task: Task, title: String, dueMs: Long?) =
+        putTask(task.copy(title = title.trim(), dueMs = dueMs, updatedMs = stamp(task)))
+
+    /** Deleted everywhere; the time of the deletion, for [restoreTask]. */
+    fun deleteTask(task: Task): Long {
+        val stamp = stamp(task)
         _tasks.value = _tasks.value.filter { it.id != task.id }
-        send(JSONObject().put("t", "task").put("op", "delete").put("id", task.id).put("updated_ms", stamp(task)),
+        send(JSONObject().put("t", "task").put("op", "delete").put("id", task.id).put("updated_ms", stamp),
             keep = true)
+        return stamp
     }
+
+    /** A deleted task back (undo): put again, newer than its deletion, as the hub then takes it. */
+    fun restoreTask(task: Task, deletedMs: Long) = putTask(task.copy(updatedMs = stamp(task.copy(updatedMs = deletedMs))))
 
     private fun stamp(task: Task) = maxOf(System.currentTimeMillis() + offsetMs, task.updatedMs + 1)
 

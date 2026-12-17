@@ -160,13 +160,6 @@ fun HomeScreen(state: LazyListState, padding: PaddingValues) {
     }
 }
 
-private fun phaseName(phase: String) = when (phase) {
-    "focus" -> "Фокус"
-    "short_break" -> "Перерыв"
-    "long_break" -> "Длинный перерыв"
-    else -> "Таймер"
-}
-
 fun clock(ms: Long): String {
     val seconds = (ms + 999) / 1000
     return "%d:%02d".format(seconds / 60, seconds % 60)
@@ -184,62 +177,6 @@ fun rememberNow(running: Boolean): Long {
         }
     }
     return now
-}
-
-@Composable
-private fun TimerCard(timer: Sync.Timer?, modifier: Modifier) {
-    val palette = LocalPalette.current
-    val look = LocalLook.current
-    GlassCard(modifier) {
-        if (timer == null) {
-            Text("Таймер", style = MaterialTheme.typography.titleMedium)
-            Text("Общий таймер появится, когда телефон подключится к серверу.", color = palette.secondary)
-            return@GlassCard
-        }
-        @Suppress("UNUSED_VARIABLE") val now = rememberNow(timer.running)
-        val left = timer.left(Sync.offsetMs)
-        val phaseColor = if (timer.phase.endsWith("break")) palette.good else palette.accent
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AnimatedContent(phaseName(timer.phase), label = "phase") { name ->
-                Text(name, style = MaterialTheme.typography.titleMedium.copy(color = phaseColor))
-            }
-            Spacer(Modifier.weight(1f))
-            // Sessions done before the long break, as dots.
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(timer.config.sessions) { index ->
-                    val on = index < timer.completed % timer.config.sessions.coerceAtLeast(1)
-                    Box(Modifier.size(7.dp).clip(CircleShape)
-                        .background(if (on) phaseColor else palette.secondary.copy(alpha = 0.35f)))
-                }
-            }
-        }
-        Text(
-            clock(left),
-            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
-        val progress = if (timer.durationMs > 0 && timer.phase != "idle")
-            1f - (left.toFloat() / timer.durationMs).coerceIn(0f, 1f) else 0f
-        val shown by animateFloatAsState(progress, Motion.spring(look), label = "progress")
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(palette.text.copy(alpha = 0.08f))) {
-            Box(Modifier.fillMaxWidth(shown).height(6.dp).clip(CircleShape).background(phaseColor))
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(
-                if (timer.running) "Пауза" else if (timer.phase == "idle") "Начать" else "Дальше",
-                icon = if (timer.running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                prominent = true, feel = Feel.Confirm,
-            ) { Sync.timer(if (timer.running) "pause" else "start") }
-            AnimatedVisibility(timer.phase != "idle", enter = fadeIn() + expandHorizontally(),
-                exit = fadeOut() + shrinkHorizontally()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton(null, Icons.Rounded.SkipNext) { Sync.timer("skip") }
-                    GlassButton(null, Icons.Rounded.RestartAlt, feel = Feel.Reject) { Sync.timer("stop") }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -318,116 +255,6 @@ fun Battery(level: Int, charging: Boolean) {
         Box(Modifier.width(24.dp).height(12.dp).clip(RoundedCornerShape(3.dp))
             .border(1.dp, palette.secondary.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(1.5.dp)) {
             Box(Modifier.fillMaxWidth(level / 100f).height(12.dp).clip(RoundedCornerShape(2.dp)).background(color))
-        }
-    }
-}
-
-// Tasks
-
-@Composable
-fun TasksScreen(state: LazyListState, padding: PaddingValues, focus: FocusRequester) {
-    val palette = LocalPalette.current
-    val tasks by Sync.tasks.collectAsStateWithLifecycle()
-    var title by remember { mutableStateOf("") }
-    val haptics = rememberHaptics()
-    val add = {
-        if (title.isNotBlank()) {
-            Sync.addTask(title)
-            haptics(Feel.Confirm)
-        }
-        title = ""
-    }
-    val unique = tasks.distinctBy { it.id }
-    val (open, done) = unique.partition { !it.done }
-    Page("Задачи", state, padding) {
-        item(key = "new") {
-            Row(
-                Modifier.fillMaxWidth().glass(glassShape()).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    if (title.isEmpty()) Text("Новая задача", color = palette.secondary,
-                        style = MaterialTheme.typography.bodyLarge)
-                    BasicTextField(
-                        title, { title = it },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        cursorBrush = SolidColor(palette.accent),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { add() }),
-                    )
-                }
-                GlassButton(null, Icons.Rounded.Add, prominent = title.isNotBlank(), onClick = add)
-            }
-        }
-        if (unique.isEmpty()) {
-            item(key = "empty") {
-                Text("Задач нет. Они общие для всех ваших устройств.", color = palette.secondary,
-                    modifier = Modifier.padding(6.dp).animateItem())
-            }
-        }
-        items(open, key = { "task:" + it.id }) { task -> TaskRow(task, Modifier.animateItem()) }
-        if (done.isNotEmpty()) {
-            item(key = "done-title") { SectionTitle("Готово · ${done.size}", Modifier.animateItem()) }
-            items(done, key = { "task:" + it.id }) { task -> TaskRow(task, Modifier.animateItem()) }
-        }
-    }
-}
-
-@Composable
-private fun TaskRow(task: Sync.Task, modifier: Modifier) {
-    val palette = LocalPalette.current
-    val look = LocalLook.current
-    val haptics = rememberHaptics()
-    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
-        if (value == SwipeToDismissBoxValue.EndToStart) {
-            haptics(Feel.Reject)
-            Sync.deleteTask(task)
-            true
-        } else false
-    })
-    SwipeToDismissBox(
-        swipe,
-        modifier = modifier,
-        enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            Box(Modifier.fillMaxSize().clip(glassShape()).background(palette.danger.copy(alpha = 0.85f))
-                .padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
-                Icon(Icons.Rounded.DeleteOutline, "Удалить", tint = Color.White)
-            }
-        },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().glass(glassShape()).springPress({ Sync.setDone(task, !task.done) }, Feel.Confirm)
-                .padding(horizontal = 16.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val fill by animateColorAsState(if (task.done) palette.accent else Color.Transparent,
-                Motion.spring(look), label = "check")
-            Box(
-                Modifier.size(26.dp).clip(CircleShape).background(fill)
-                    .border(1.6.dp, if (task.done) palette.accent else palette.secondary.copy(alpha = 0.6f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.animation.AnimatedVisibility(task.done, enter = scaleIn(Motion.spring(look, bouncy = true)) + fadeIn(),
-                    exit = scaleOut() + fadeOut()) {
-                    Icon(Icons.Rounded.Check, null, tint = palette.onAccent, modifier = Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Text(
-                task.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    color = if (task.done) palette.secondary else palette.text,
-                    textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                ),
-                modifier = Modifier.weight(1f),
-            )
-            if (!task.done || task.dueMs != null) {
-                Spacer(Modifier.width(8.dp))
-                DueChip(task)
-            }
         }
     }
 }

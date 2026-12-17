@@ -2,8 +2,6 @@
 package com.ondaero.android.ui
 
 import android.Manifest
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
@@ -57,7 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ondaero.android.Due
+import com.ondaero.android.R
+import androidx.compose.ui.res.stringResource
 import com.ondaero.android.Sync
 import com.ondaero.android.Updates
 import kotlinx.coroutines.Dispatchers
@@ -79,11 +78,13 @@ fun focusWeek(log: List<Sync.Focus>, offsetMs: Long, zone: ZoneId, today: LocalD
         log.filter { Instant.ofEpochMilli(it.endMs - offsetMs).atZone(zone).toLocalDate() == day }.sumOf { it.minutes }
     }
 
-fun minutesWords(minutes: Int) = when {
-    minutes < 60 -> "$minutes мин"
-    minutes % 60 == 0 -> "${minutes / 60} ч"
-    else -> "${minutes / 60} ч ${minutes % 60} мин"
-}
+/** Minutes in words, by the units' patterns ("%1$d min", "%1$d h", "%1$d h %2$d min"). */
+fun minutesWords(minutes: Int, min: String = "%1\$d мин", hours: String = "%1\$d ч", both: String = "%1\$d ч %2\$d мин") =
+    when {
+        minutes < 60 -> min.format(minutes)
+        minutes % 60 == 0 -> hours.format(minutes / 60)
+        else -> both.format(minutes / 60, minutes % 60)
+    }
 
 @Composable
 fun FocusCard(modifier: Modifier) {
@@ -93,16 +94,16 @@ fun FocusCard(modifier: Modifier) {
     val zone = ZoneId.systemDefault()
     val week = focusWeek(log, Sync.offsetMs, zone, LocalDate.now(zone))
     val most = (week.maxOrNull() ?: 0).coerceAtLeast(25)
-    val letters = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     GlassCard(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Text("Фокус сегодня", style = MaterialTheme.typography.labelLarge, color = palette.secondary)
-                Text(minutesWords(week.last()), style = MaterialTheme.typography.headlineMedium)
+                Text(stringResource(R.string.focus_today), style = MaterialTheme.typography.labelLarge, color = palette.secondary)
+                Text(minutesText(week.last()), style = MaterialTheme.typography.headlineMedium)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("За неделю", style = MaterialTheme.typography.labelLarge, color = palette.secondary)
-                Text(minutesWords(week.sum()), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.focus_week), style = MaterialTheme.typography.labelLarge, color = palette.secondary)
+                Text(minutesText(week.sum()), style = MaterialTheme.typography.titleMedium)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -116,7 +117,7 @@ fun FocusCard(modifier: Modifier) {
                     verticalArrangement = Arrangement.Bottom) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight(share * 0.75f).clip(RoundedCornerShape(6.dp))
                         .background(if (index == 6) palette.accent else palette.accent.copy(alpha = 0.35f)))
-                    Text(letters[day.dayOfWeek.value - 1], style = MaterialTheme.typography.labelSmall,
+                    Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale).trimEnd('.'), style = MaterialTheme.typography.labelSmall,
                         color = palette.secondary, modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -193,63 +194,6 @@ fun CalendarCard(modifier: Modifier) {
                 }
             }
         }
-    }
-}
-
-// A task's due time
-
-/** The system's date and then time pickers; `chosen` gets the moment (this phone's clock), or nothing. */
-fun pickDue(context: Context, from: Long?, chosen: (Long) -> Unit) {
-    val calendar = Calendar.getInstance().apply {
-        timeInMillis = from ?: (System.currentTimeMillis() + 3600_000L)
-        if (from == null) set(Calendar.MINUTE, 0)
-    }
-    DatePickerDialog(context, { _, year, month, day ->
-        TimePickerDialog(context, { _, hour, minute ->
-            calendar.set(year, month, day, hour, minute, 0)
-            chosen(calendar.timeInMillis)
-        }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), DateFormat.is24HourFormat(context)).show()
-    }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
-}
-
-@Composable
-fun DueChip(task: Sync.Task) {
-    val context = LocalContext.current
-    val palette = LocalPalette.current
-    var asking by remember { mutableStateOf(false) }
-    val due = task.dueMs?.let { it - Sync.offsetMs }
-    val late = due != null && !task.done && Due.late(due, System.currentTimeMillis())
-    val words = due?.let { Due.short(it) }
-    Box(
-        Modifier.clip(RoundedCornerShape(12.dp))
-            .background(if (late) palette.danger.copy(alpha = 0.16f) else palette.accent.copy(alpha = 0.12f))
-            .springPress({ if (due == null) pickDue(context, null) { Sync.setDue(task, it + Sync.offsetMs) } else asking = true })
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        if (words == null) {
-            Icon(Icons.Rounded.CalendarMonth, "Срок", tint = palette.secondary, modifier = Modifier.size(18.dp))
-        } else {
-            Text(words, style = MaterialTheme.typography.labelLarge, color = if (late) palette.danger else palette.accent)
-        }
-    }
-    if (asking) {
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("Срок: ${due?.let { Due.long(it) }}") },
-            text = { Text("Напоминание придёт на все устройства.") },
-            confirmButton = {
-                TextButton({
-                    asking = false
-                    pickDue(context, due) { Sync.setDue(task, it + Sync.offsetMs) }
-                }) { Text("Изменить") }
-            },
-            dismissButton = {
-                TextButton({
-                    asking = false
-                    Sync.setDue(task, null)
-                }) { Text("Убрать срок") }
-            },
-        )
     }
 }
 
