@@ -9,22 +9,25 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.SSLException
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /**
- * Joining a hub (docs/protocol.md, "Joining"): the code from a QR code or typed, a proof of it bound to the
+ * Joining a hub (docs/protocol.md, "Joining"): the code from a QR code, a link or typed, a proof of it bound to the
  * certificate this phone sees (the code itself never leaves the phone), then the six-digit check the owner compares
- * on the device that invited it.
+ * on the device that invited it. A hub in setup is set up instead (`POST /v1/setup`), and a person with an e-mail
+ * may ask for a code by mail (`POST /v1/email-code`); an older hub has neither, and the code joins as before.
  */
 object Joining {
     const val DISCOVERY_PORT = 47802
+    private val json = "application/json".toMediaType()
 
     /** What a QR code (or a found hub and a typed code) says. */
     data class Ticket(
@@ -32,9 +35,12 @@ object Joining {
     )
 
     /** A hub that answered on this network. */
-    data class Found(val name: String, val host: String, val port: Int, val fingerprint: String, val setup: Boolean)
+    data class Found(
+        val name: String, val host: String, val port: Int, val fingerprint: String, val setup: Boolean,
+        val emailSignin: Boolean = false,
+    )
 
-    enum class Problem { NotReached, WrongCode, TooManyTries, Denied, Expired, NotSameHub, OtherHub }
+    enum class Problem { NotReached, WrongCode, TooManyTries, Denied, Expired, NotSameHub, OtherHub, AlreadySetUp, EmailTaken, BadField }
 
     /** Whether a code may be used now, with tasks from a hub this phone left (or was removed from) still on it. */
     sealed interface Rejoin {
@@ -77,17 +83,7 @@ object Joining {
             .appendQueryParameter("n", name)
             .build().toString()
 
-    fun parse(text: String): Ticket? {
-        val uri = runCatching { Uri.parse(text.trim()) }.getOrNull() ?: return null
-        if (uri.scheme != "ondaero" || uri.authority != "join") return null
-        val code = normal(uri.getQueryParameter("c").orEmpty())
-        val hosts = uri.getQueryParameter("a").orEmpty().split(",").mapNotNull { Hub.hostOf(it) }
-        if (code.length < 8 || hosts.isEmpty()) return null
-        return Ticket(
-            code, uri.getQueryParameter("fp")?.lowercase()?.takeIf { it.length == 64 }, hosts,
-            uri.getQueryParameter("p")?.toIntOrNull() ?: Hub.PORT, uri.getQueryParameter("n") ?: "Ondaero Hub",
-        )
-    }
+    fun parse(text: String): Ticket? = Onboarding.parseLink(text)
 
     fun normal(code: String) = code.uppercase().filter { it.isLetterOrDigit() }
 
@@ -118,11 +114,11 @@ object Joining {
                         continue
                     }
                     val answer = runCatching { JSONObject(String(packet.data, 0, packet.length)) }.getOrNull() ?: continue
-                    if (answer.optInt("ondaero") != 1) continue
+                    val info = Onboarding.info(answer, Hub.PORT) ?: continue
                     val host = packet.address.hostAddress ?: continue
-                    val fingerprint = answer.optString("fingerprint")
-                    found.putIfAbsent(fingerprint, Found(answer.optString("name", "Ondaero Hub"), host,
-                        answer.optInt("port", Hub.PORT), fingerprint, answer.optBoolean("setup")))
+                    val fingerprint = info.fingerprint.orEmpty()
+                    found.putIfAbsent(fingerprint.ifEmpty { host }, Found(info.name, host, info.port, fingerprint,
+                        info.setup, info.emailSignin))
                 }
             }
         } catch (_: Exception) {
@@ -139,10 +135,42 @@ object Joining {
         return (each + InetAddress.getByName("255.255.255.255")).distinct()
     }
 
+    private fun client(pin: Trust.Pin): OkHttpClient = Trust.client(pin, OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false)
+        .connectTimeout(5, TimeUnit.SECONDS))
+
+    private fun address(host: String, port: Int) = "https://${Hub.bracketed(host)}:$port"
+
+    /**
+     * What a typed address says of its hub (`/v1/info`), with the certificate seen there. Blocking. Null when it
+     * isn't reached, or isn't an Ondaero Hub; [fingerprint], when given, must match.
+     */
+    fun info(host: String, port: Int, fingerprint: String?): Onboarding.Target? {
+        val pin = Trust.Pin(fingerprint)
+        return try {
+            client(pin).newCall(Request.Builder().url("${address(host, port)}/v1/info").build()).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val info = Onboarding.info(JSONObject(response.body?.string().orEmpty()), port) ?: return null
+                Onboarding.Target(info.name, listOf(host), port, pin.seen ?: info.fingerprint, info.setup, info.emailSignin)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** What may be done now with a hub of [fingerprint], given what this phone keeps from an earlier hub. */
+    private fun allowed(context: Context, fingerprint: String?): Rejoin =
+        rejoin(Hub.configured(context), Hub.previousFingerprint(context), Hub.unknownPrevious(context), fingerprint)
+
+    private fun body(context: Context) = JSONObject()
+        .put("name", Hub.deviceName(context))
+        .put("kind", "phone")
+        .put("platform", Hub.platform())
+        .put("app_version", Hub.appVersion(context))
+
     /** Joins the hub of [ticket]; [step] is told each step. Blocking, up to the five minutes the owner has. */
     fun join(context: Context, ticket: Ticket, step: (Step) -> Unit) {
-        val rejoin = rejoin(Hub.configured(context), Hub.previousFingerprint(context), Hub.unknownPrevious(context),
-            ticket.fingerprint)
+        val rejoin = allowed(context, ticket.fingerprint)
         if (rejoin == Rejoin.Paired) return
         if (rejoin == Rejoin.ClearFirst) { step(Step.Failed(Problem.OtherHub)); return }
         // Back to the hub left behind: only its own certificate, whatever the code or a found address says.
@@ -150,32 +178,24 @@ object Joining {
         step(Step.Connecting)
         var problem = Problem.NotReached
         for (host in ticket.hosts) {
-            val address = "https://${Hub.bracketed(host)}:${ticket.port}"
+            val origin = address(host, ticket.port)
             val pin = Trust.Pin(expected)
-            val client = Trust.client(pin, OkHttpClient.Builder()
-                .followRedirects(false).followSslRedirects(false)
-                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS))
-            val body = JSONObject()
-                .put("name", Hub.deviceName(context))
-                .put("kind", "phone")
-                .put("platform", Hub.platform())
-                .put("app_version", Hub.appVersion(context))
+            val client = client(pin)
+            val payload = body(context)
             val joined = try {
                 // The proof needs the certificate seen, so the line is opened first.
-                client.newCall(Request.Builder().url("$address/v1/info").build()).execute().close()
+                client.newCall(Request.Builder().url("$origin/v1/info").build()).execute().close()
                 val seen = pin.seen ?: continue
-                body.put("proof", proof(ticket.code, seen))
-                client.newCall(
-                    Request.Builder().url("$address/v1/join")
-                        .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-                ).execute().use { response ->
-                    when (response.code) {
-                        200 -> JSONObject(response.body?.string().orEmpty()) to seen
-                        403 -> { step(Step.Failed(Problem.WrongCode)); return }
-                        429 -> { step(Step.Failed(Problem.TooManyTries)); return }
-                        else -> null
+                payload.put("proof", proof(ticket.code, seen))
+                client.newCall(Request.Builder().url("$origin/v1/join").post(payload.toString().toRequestBody(json)).build())
+                    .execute().use { response ->
+                        when (response.code) {
+                            200 -> JSONObject(response.body?.string().orEmpty()) to seen
+                            403 -> { step(Step.Failed(Problem.WrongCode)); return }
+                            429 -> { step(Step.Failed(Problem.TooManyTries)); return }
+                            else -> null
+                        }
                     }
-                }
             } catch (_: SSLException) {
                 problem = if (rejoin is Rejoin.SameHub) Problem.OtherHub else Problem.NotSameHub
                 null
@@ -183,13 +203,14 @@ object Joining {
                 null
             } ?: continue
             val (answer, seen) = joined
-            step(Step.Confirm(answer.optString("check")))
+            // An invite, an e-mailed code or a new hub's first code is let in at once: nothing to compare.
+            if (answer.optString("status") != "approved") step(Step.Confirm(answer.optString("check")))
             val joinId = answer.getString("join")
             val until = System.currentTimeMillis() + answer.optInt("expires_in", 300) * 1000L
             while (System.currentTimeMillis() < until) {
                 val status = try {
-                    client.newBuilder().readTimeout(35, java.util.concurrent.TimeUnit.SECONDS).build()
-                        .newCall(Request.Builder().url("$address/v1/joins/$joinId?wait=25").build()).execute()
+                    client.newBuilder().readTimeout(35, TimeUnit.SECONDS).build()
+                        .newCall(Request.Builder().url("$origin/v1/joins/$joinId?wait=25").build()).execute()
                         .use { response ->
                             if (response.code == 404) { step(Step.Failed(Problem.Expired)); return }
                             JSONObject(response.body?.string().orEmpty())
@@ -202,6 +223,7 @@ object Joining {
                     "approved" -> {
                         val server = status.optJSONObject("server") ?: JSONObject()
                         val hosts = listOf(host) + (ticket.hosts - host)
+                        Sync.holdLocal(context, rejoin == Rejoin.Fresh)
                         Hub.keep(context, hosts, ticket.port, seen,
                             server.optString("name", ticket.name), status.getString("token"),
                             status.optJSONObject("device")?.optString("role") ?: "member")
@@ -215,5 +237,97 @@ object Joining {
             return
         }
         step(Step.Failed(problem))
+    }
+
+    /** What the person typed to set up a new hub. */
+    data class SetupForm(val code: String, val ownerName: String, val ownerEmail: String, val hubName: String)
+
+    /**
+     * Sets up [hub] (in setup) with its setup code: this phone becomes its owner's first device. An older hub has no
+     * `/v1/setup` (404): the setup code is its first code, which joins at once. Blocking.
+     */
+    fun setup(context: Context, hub: Onboarding.Target, form: SetupForm, step: (Step) -> Unit) {
+        val rejoin = allowed(context, hub.fingerprint)
+        if (rejoin == Rejoin.Paired) return
+        if (rejoin == Rejoin.ClearFirst) { step(Step.Failed(Problem.OtherHub)); return }
+        val expected = (rejoin as? Rejoin.SameHub)?.fingerprint ?: hub.fingerprint
+        step(Step.Connecting)
+        var problem = Problem.NotReached
+        for (host in hub.hosts) {
+            val origin = address(host, hub.port)
+            val pin = Trust.Pin(expected)
+            val client = client(pin)
+            val answer = try {
+                client.newCall(Request.Builder().url("$origin/v1/info").build()).execute().close()
+                val seen = pin.seen ?: continue
+                val payload = body(context)
+                    .put("proof", proof(form.code, seen))
+                    .put("owner_name", Onboarding.name(form.ownerName) ?: form.ownerName.trim())
+                Onboarding.email(form.ownerEmail)?.let { payload.put("owner_email", it) }
+                form.hubName.trim().ifEmpty { null }?.let { payload.put("hub_name", it) }
+                client.newCall(Request.Builder().url("$origin/v1/setup").post(payload.toString().toRequestBody(json)).build())
+                    .execute().use { response ->
+                        when (response.code) {
+                            200, 201 -> JSONObject(response.body?.string().orEmpty()) to seen
+                            404 -> {
+                                // An older hub: the setup code is its first code.
+                                join(context, hub.ticket(form.code), step)
+                                return
+                            }
+                            403 -> { step(Step.Failed(Problem.WrongCode)); return }
+                            409 -> {
+                                val error = runCatching { JSONObject(response.body?.string().orEmpty()).optString("error") }.getOrDefault("")
+                                step(Step.Failed(if (error == "email_taken") Problem.EmailTaken else Problem.AlreadySetUp)); return
+                            }
+                            400 -> { step(Step.Failed(Problem.BadField)); return }
+                            429 -> { step(Step.Failed(Problem.TooManyTries)); return }
+                            else -> null
+                        }
+                    }
+            } catch (_: SSLException) {
+                problem = if (rejoin is Rejoin.SameHub) Problem.OtherHub else Problem.NotSameHub
+                null
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            val (result, seen) = answer
+            val token = result.optString("token").ifEmpty { null } ?: continue
+            Sync.holdLocal(context, rejoin == Rejoin.Fresh)
+            Hub.keep(context, listOf(host) + (hub.hosts - host), hub.port, seen,
+                (result.optJSONObject("server")?.optString("name") ?: result.optString("name"))
+                    .ifEmpty { form.hubName.trim().ifEmpty { hub.name } }, token,
+                (result.optJSONObject("device")?.optString("role") ?: result.optString("role")).ifEmpty { "owner" })
+            step(Step.Done)
+            return
+        }
+        step(Step.Failed(problem))
+    }
+
+    enum class Mailed { Sent, NotOffered, NotReached, TooMany }
+
+    /**
+     * Asks [hub] to mail a sign-in code to [email]. The hub says the same for any address (so nobody learns which
+     * exist): Sent means only that it was asked. Blocking.
+     */
+    fun emailCode(hub: Onboarding.Target, email: String): Mailed {
+        val mail = Onboarding.email(email) ?: return Mailed.NotOffered
+        for (host in hub.hosts) {
+            val client = client(Trust.Pin(hub.fingerprint))
+            try {
+                val body = JSONObject().put("email", mail).toString().toRequestBody(json)
+                client.newCall(Request.Builder().url("${address(host, hub.port)}/v1/email-code").post(body).build())
+                    .execute().use { response ->
+                        return when {
+                            response.isSuccessful -> Mailed.Sent
+                            response.code == 429 -> Mailed.TooMany
+                            response.code == 404 -> Mailed.NotOffered
+                            else -> Mailed.NotReached
+                        }
+                    }
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return Mailed.NotReached
     }
 }

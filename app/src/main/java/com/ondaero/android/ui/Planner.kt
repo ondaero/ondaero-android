@@ -144,7 +144,7 @@ private fun TaskCard(tasks: List<Sync.Task>, lists: List<Sync.TaskList>, words: 
  */
 @Composable
 fun TodayScreen(state: LazyListState, padding: PaddingValues, act: PlannerActions,
-    ownHub: (() -> Unit)? = null, offline: () -> Unit = {}, next7: () -> Unit) {
+    next7: () -> Unit) {
     val tasks by Sync.tasks.collectAsStateWithLifecycle()
     val lists by Sync.lists.collectAsStateWithLifecycle()
     val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
@@ -162,14 +162,6 @@ fun TodayScreen(state: LazyListState, padding: PaddingValues, act: PlannerAction
     PlannerList(state, padding) {
         item(key = "top") {
             PlannerTopBar(stringResource(R.string.pl_my_day), words.longDay(today), search = act.search, settings = act.settings)
-        }
-        if (ownHub != null && !typing) item(key = "own-hub") {
-            GlassCard {
-                Text(stringResource(R.string.own_hub_intro), style = MaterialTheme.typography.bodyMedium)
-                GlassButton(stringResource(R.string.own_hub_connect), modifier = Modifier.fillMaxWidth(),
-                    prominent = true, onClick = ownHub)
-                TextButton(onClick = offline) { Text(stringResource(R.string.own_hub_offline)) }
-            }
         }
         // Paired, and the hub has not said yet whether My day is private there: choices wait for it.
         if (capabilities == null && paired) {
@@ -329,10 +321,8 @@ private fun TeamControls(spaces: List<Sync.Space>) {
         request("space_create", mapOf("name" to it))
     }
     inviteTo?.let { space ->
-        NameDialog(stringResource(R.string.pl_team_person_id), "", stringResource(R.string.pl_team_invite), { inviteTo = null }) {
-            inviteTo = null
-            request("invite_create", mapOf("space_id" to space, "person_id" to it, "role" to "editor"))
-        }
+        // A person invite (by name, and e-mail if any) into this workspace: no raw person ids to type.
+        InvitePersonDialog(spaces.filter { it.role == "owner" }, preset = space) { inviteTo = null }
     }
     emailTo?.let { space ->
         NameDialog(stringResource(R.string.pl_team_email_title), "", stringResource(R.string.pl_team_invite), { emailTo = null },
@@ -352,9 +342,8 @@ private fun TeamControls(spaces: List<Sync.Space>) {
         TextButton(onClick = { create = true }, enabled = pending == null) {
             Text(stringResource(R.string.pl_team_create))
         }
-        me?.let { Text(stringResource(R.string.pl_team_my_id, it.id), style = MaterialTheme.typography.bodySmall) }
         spaces.filter { it.role == "owner" }.forEach { space ->
-            TextButton(onClick = { inviteTo = space.id }, enabled = pending == null) {
+            if (capabilities?.personInvites == true) TextButton(onClick = { inviteTo = space.id }, enabled = pending == null) {
                 Text(stringResource(R.string.pl_team_invite_to, space.name))
             }
             if (email) TextButton(onClick = { emailTo = space.id }, enabled = pending == null) {

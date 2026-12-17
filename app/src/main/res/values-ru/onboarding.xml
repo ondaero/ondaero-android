@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ob_welcome_title">Добро пожаловать в Ondaero</string>
+    <string name="ob_welcome_lead">Задачи, заметки и ваши устройства — синхронно.</string>
+    <string name="ob_local">Только на этом устройстве</string>
+    <string name="ob_local_about">Всё остаётся здесь. Хаб можно подключить позже.</string>
+    <string name="ob_join">Подключиться к хабу</string>
+    <string name="ob_join_about">Войдите в хаб, которым уже пользуетесь вы или ваша семья.</string>
+    <string name="ob_new">Настроить новый хаб</string>
+    <string name="ob_new_about">Запустите Ondaero Hub на домашнем сервере, Raspberry Pi или NAS.</string>
+
+    <string name="ob_new_step1">На компьютере, который станет хабом, установите Docker и скачайте compose.yaml Ondaero Hub.</string>
+    <string name="ob_new_step2">В этой папке запустите его:</string>
+    <string name="ob_new_step3">Затем найдите хаб ниже и введите код настройки из его журнала.</string>
+    <string name="ob_copy_command">Скопировать команду</string>
+    <string name="ob_copied">Скопировано</string>
+    <string name="ob_readme">Как установить Ondaero Hub</string>
+    <string name="ob_next">Далее</string>
+
+    <string name="ob_find_title">Найдите свой хаб</string>
+    <string name="ob_find_searching">Ищем хабы в этой сети…</string>
+    <string name="ob_find_none">В этой сети хаб не найден. Введите его адрес или отсканируйте QR-код.</string>
+    <string name="ob_find_again">Искать снова</string>
+    <string name="ob_badge_setup">Новый хаб — нужна настройка</string>
+    <string name="ob_address">Ввести адрес</string>
+    <string name="ob_address_hint">host, host:port или https://host</string>
+    <string name="ob_address_invalid">Введите имя или адрес, при необходимости с портом.</string>
+    <string name="ob_address_not_reached">По этому адресу хаб не ответил. Проверьте адрес и что хаб запущен.</string>
+    <string name="ob_checking">Проверяем…</string>
+    <string name="ob_continue">Продолжить</string>
+    <string name="ob_scan">Сканировать QR</string>
+    <string name="ob_scan_prompt">Наведите камеру на QR-код на другом устройстве</string>
+    <string name="ob_scan_wrong">Это не приглашение Ondaero. Отсканируйте код из «Устройства → Добавить устройство».</string>
+    <string name="ob_advanced">Дополнительно</string>
+    <string name="ob_advanced_fingerprint">Отпечаток сертификата: %1$s</string>
+    <string name="ob_advanced_check">Отпечаток сертификата для проверки (необязательно)</string>
+    <string name="ob_advanced_invalid">Отпечаток — 64 буквы и цифры. Оставьте поле пустым, чтобы не проверять.</string>
+
+    <string name="ob_setup_title">Настройка: %1$s</string>
+    <string name="ob_setup_code">Код настройки</string>
+    <string name="ob_setup_code_where">Показан в журнале хаба: docker compose logs hub</string>
+    <string name="ob_your_name">Ваше имя</string>
+    <string name="ob_email_optional">E-mail (необязательно)</string>
+    <string name="ob_hub_name">Имя хаба</string>
+    <string name="ob_setup_go">Настроить</string>
+    <string name="ob_name_invalid">Введите имя длиной до 40 символов.</string>
+    <string name="ob_email_invalid">Проверьте адрес e-mail.</string>
+
+    <string name="ob_signin_title">Вход в %1$s</string>
+    <string name="ob_choice_device">Код с другого устройства</string>
+    <string name="ob_choice_device_about">На уже подключённом устройстве откройте «Устройства → Добавить устройство».</string>
+    <string name="ob_choice_email">Код по e-mail</string>
+    <string name="ob_choice_email_about">Для тех, чей e-mail есть в этом хабе.</string>
+    <string name="ob_choice_invited">Меня пригласили</string>
+    <string name="ob_choice_invited_about">Код из письма-приглашения или от другого человека.</string>
+    <string name="ob_code_label">Код или ссылка</string>
+    <string name="ob_code_device_hint">Введите код из 12 букв, вставьте ссылку или отсканируйте QR-код.</string>
+    <string name="ob_code_invited_hint">Введите код из приглашения или вставьте его ссылку.</string>
+    <string name="ob_join_go">Подключиться</string>
+    <string name="ob_link_hub">По ссылке: %1$s</string>
+    <string name="ob_email_label">E-mail</string>
+    <string name="ob_email_send">Отправить код</string>
+    <string name="ob_email_sent">Если этот e-mail принадлежит кому-то в этом хабе, код уже в пути.</string>
+    <string name="ob_email_code">Код из письма</string>
+    <string name="ob_email_too_many">Слишком много запросов кода. Подождите час или используйте код с другого устройства.</string>
+    <string name="ob_email_not_offered">Этот хаб не умеет отправлять e-mail. Используйте код с другого устройства.</string>
+    <string name="ob_email_not_reached">Не удалось связаться с хабом. Проверьте сеть и попробуйте снова.</string>
+    <string name="ob_confirm">Подтвердите на другом устройстве: там показано</string>
+    <string name="ob_confirm_hint">Если числа совпадают, нажмите там «Разрешить».</string>
+
+    <string name="ob_connected">Подключено к %1$s.</string>
+    <plurals name="ob_move_question">
+        <item quantity="one">Перенести %d задачу с этого устройства в хаб?</item>
+        <item quantity="few">Перенести %d задачи с этого устройства в хаб?</item>
+        <item quantity="many">Перенести %d задач с этого устройства в хаб?</item>
+        <item quantity="other">Перенести %d задачи с этого устройства в хаб?</item>
+    </plurals>
+    <string name="ob_move_about">Перенесённые задачи появятся на других ваших устройствах. Оставленные будут в списке «На этом устройстве».</string>
+    <string name="ob_move">Перенести</string>
+    <string name="ob_keep">Оставить на этом устройстве</string>
+    <string name="ob_local_list">На этом устройстве</string>
+    <string name="ob_done">Готово</string>
+
+    <string name="profile_title">Профиль</string>
+    <string name="profile_signed_in">Вход в %1$s выполнен как %2$s</string>
+    <string name="profile_save">Сохранить</string>
+    <string name="profile_saved">Сохранено.</string>
+    <string name="profile_email_taken">Этот e-mail уже использует кто-то в этом хабе. Введите другой.</string>
+    <string name="profile_invalid">Проверьте имя (до 40 символов) и e-mail.</string>
+    <string name="profile_failed">Не удалось сохранить. Проверьте подключение и попробуйте снова.</string>
+    <string name="profile_offline">Профиль можно изменить, пока хаб на связи.</string>
+    <string name="profile_older_hub">Обновите Ondaero Hub, чтобы менять имя и e-mail здесь.</string>
+    <string name="profile_sign_out">Выйти из этого хаба</string>
+    <string name="profile_sign_out_short">Выйти</string>
+    <string name="profile_sign_out_confirm">Выйти из %1$s? Задачи останутся на телефоне, но перестанут синхронизироваться. Чтобы снова синхронизировать их, войдите по новому коду.</string>
+    <plurals name="profile_local_kept">
+        <item quantity="one">%d задача только на этом устройстве</item>
+        <item quantity="few">%d задачи только на этом устройстве</item>
+        <item quantity="many">%d задач только на этом устройстве</item>
+        <item quantity="other">%d задачи только на этом устройстве</item>
+    </plurals>
+    <string name="profile_move_now">Перенести в хаб</string>
+
+    <string name="invite_person">Пригласить человека</string>
+    <string name="invite_name">Имя</string>
+    <string name="invite_workspace">Рабочее пространство (необязательно)</string>
+    <string name="invite_workspace_none">Нет</string>
+    <string name="invite_role_editor">Может редактировать</string>
+    <string name="invite_role_viewer">Может просматривать</string>
+    <string name="invite_create">Создать приглашение</string>
+    <string name="invite_lead">На его телефоне или компьютере: Ondaero → Подключиться к хабу → Меня пригласили. Введите этот код, отсканируйте QR-код или откройте ссылку.</string>
+    <string name="invite_link">Ссылка</string>
+    <string name="invite_copy">Скопировать</string>
+    <string name="invite_share">Поделиться</string>
+    <string name="invite_sent">Отправлено на %1$s</string>
+    <string name="invite_expires">Действует один раз, 7 дней.</string>
+    <string name="invite_failed">Не удалось создать приглашение. Проверьте имя и e-mail и попробуйте снова.</string>
+    <string name="invite_forbidden">Приглашать людей может только владелец хаба или владелец рабочего пространства.</string>
+    <string name="invite_older_hub">Обновите Ondaero Hub, чтобы приглашать людей.</string>
+    <string name="invite_share_text">%1$s приглашает вас в Ondaero. Откройте эту ссылку на своём устройстве или в Ondaero выберите «Подключиться к хабу → Меня пригласили» и введите %2$s.\n%3$s</string>
+
+    <string name="ob_problem_set_up">Этот хаб уже настроен — войдите в него.</string>
+    <string name="ob_problem_bad_field">Проверьте имя, e-mail и имя хаба и попробуйте снова.</string>
+    <string name="device_signed_in">Устройство %1$s вошло как %2$s.</string>
+    <string name="device_signed_in_alone">Устройство %1$s вошло.</string>
+    <string name="join_review">Посмотреть…</string>
+</resources>

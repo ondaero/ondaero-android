@@ -18,7 +18,8 @@ internal data class HubEndpoint(val host: String, val port: Int) {
                 uri.rawQuery != null || uri.rawFragment != null || uri.rawPath !in listOf("", "/")) return null
             val host = uri.host?.removeSurrounding("[", "]")?.lowercase(Locale.ROOT) ?: return null
             if (host.isEmpty() || '%' in host || uri.rawAuthority?.endsWith(':') == true) return null
-            val port = if (uri.port == -1) (if (explicitScheme) 443 else Hub.PORT) else uri.port
+            // The hub listens on 47801: "https://host" means that port too (onboarding spec C2).
+            val port = if (uri.port == -1) Hub.PORT else uri.port
             if (port !in 1..65535) return null
             return HubEndpoint(host, port)
         }

@@ -7,7 +7,8 @@ import org.junit.Test
 class HubEndpointTest {
     @Test fun supportsBareAddressAndExplicitHttpsOrigins() {
         assertEquals("https://hub.test:47801", HubEndpoint.parse(" hub.test ")!!.origin)
-        assertEquals("https://hub.test:443", HubEndpoint.parse("HTTPS://hub.test/")!!.origin)
+        assertEquals("https://hub.test:47801", HubEndpoint.parse("HTTPS://hub.test/")!!.origin)
+        assertEquals("https://hub.test:443", HubEndpoint.parse("https://hub.test:443")!!.origin)
         assertEquals("https://[fd00::1]:49181", HubEndpoint.parse("[fd00::1]:49181")!!.origin)
         assertEquals("https://192.0.2.10:6000", HubEndpoint.parse("https://192.0.2.10:6000")!!.origin)
     }
