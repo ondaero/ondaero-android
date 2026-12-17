@@ -8,69 +8,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SettingsRemote
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ondaero.android.ui.Backdrop
-import com.ondaero.android.ui.GlassTabBar
-import com.ondaero.android.ui.HomeScreen
 import com.ondaero.android.ui.IsleTheme
-import com.ondaero.android.ui.LocalLook
 import com.ondaero.android.ui.LookStore
-import com.ondaero.android.ui.Motion
-import com.ondaero.android.ui.RemoteScreen
-import com.ondaero.android.ui.SettingsScreen
-import com.ondaero.android.ui.TasksScreen
-import androidx.compose.ui.platform.LocalContext
-import com.ondaero.android.ui.JoinPrompt
+import com.ondaero.android.ui.PlannerApp
+import com.ondaero.android.ui.PlannerTabs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Ondaero's screens on glass: Home (the timer, what plays where, the devices), Tasks, Remote (the computers),
- * Settings. Until the phone is connected, it opens on Connect (scan the computer's code).
+ * Ondaero on the phone: a planner first (Today, Lists, Calendar), with the computers under Devices. It works with no
+ * hub; pairing waits in Devices.
  */
 class MainActivity : ComponentActivity() {
     /** A tab asked for from outside (a launcher shortcut): its index, and whether to type a new task. */
     private val asked = MutableStateFlow<Pair<Int, Boolean>?>(null)
 
+    /** A task to open, from its reminder's notification. */
+    private val openTask = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         LookStore.load(this)
+        TaskPrefs.load(this)
         Transfers.load(this)
         super.onCreate(savedInstanceState)
         // Edge to edge, the bars clear over the glass; their icons follow the theme.
@@ -85,7 +42,7 @@ class MainActivity : ComponentActivity() {
         Sync.warm(this)
         if (Hub.configured(this) && Hub.on(this)) LinkService.start(this)
         if (moved) Move.offerRemoval(this)
-        setContent { IsleTheme { App(asked) } }
+        setContent { IsleTheme { PlannerApp(asked, openTask) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -112,88 +69,15 @@ class MainActivity : ComponentActivity() {
 
     private fun takeShortcut(intent: Intent?) {
         when (intent?.action) {
-            ACTION_NEW_TASK -> asked.value = 1 to true
-            ACTION_REMOTE -> asked.value = 2 to false
+            ACTION_NEW_TASK -> asked.value = PlannerTabs.TODAY to true
+            ACTION_REMOTE -> asked.value = PlannerTabs.DEVICES to false
+            ACTION_OPEN_TASK -> openTask.value = intent.getStringExtra("task")
         }
     }
 
     companion object {
         const val ACTION_NEW_TASK = "com.ondaero.android.NEW_TASK"
         const val ACTION_REMOTE = "com.ondaero.android.REMOTE"
-    }
-}
-
-@Composable
-private fun App(asked: MutableStateFlow<Pair<Int, Boolean>?>) {
-    val look = LocalLook.current
-    val context = LocalContext.current
-    // With no hub the phone is a task list first: it opens on the tasks, and pairing waits in Settings.
-    var tab by rememberSaveable { mutableIntStateOf(if (Hub.configured(context)) 0 else 1) }
-    val lists = List(4) { rememberLazyListState() }
-    val focus = remember { FocusRequester() }
-    var typeTask by remember { mutableStateOf(false) }
-    val request by asked.collectAsStateWithLifecycle()
-    LaunchedEffect(request) {
-        request?.let { (index, type) ->
-            tab = index
-            typeTask = type
-            asked.value = null
-        }
-    }
-    val tabs = listOf(
-        Icons.Rounded.Home to "Главная",
-        Icons.Rounded.CheckCircle to "Задачи",
-        Icons.Rounded.SettingsRemote to "Пульт",
-        Icons.Rounded.Settings to "Настройки",
-    )
-    // Clear of the status bar, the camera's cut-out and the navigation (gestures or buttons), and of the tab bar.
-    val safe = WindowInsets.safeDrawing.asPaddingValues()
-    val padding = PaddingValues(
-        start = safe.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
-        end = safe.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
-        top = safe.calculateTopPadding() + 12.dp,
-        bottom = safe.calculateBottomPadding() + 104.dp,
-    )
-    Box(Modifier.fillMaxSize()) {
-        // The backdrop drifts as the page changes and the list scrolls (drawn again, not composed again).
-        Backdrop(depth = tab.toFloat(), lift = {
-            val list = lists[tab]
-            list.firstVisibleItemIndex * 600f + list.firstVisibleItemScrollOffset
-        })
-        AnimatedContent(
-            tab,
-            transitionSpec = {
-                val forward = targetState > initialState
-                (slideInHorizontally(Motion.spring(look)) { width -> if (forward) width / 5 else -width / 5 } +
-                    fadeIn(Motion.spring(look)) + scaleIn(Motion.spring(look), initialScale = 0.97f))
-                    .togetherWith(
-                        slideOutHorizontally(Motion.spring(look)) { width -> if (forward) -width / 5 else width / 5 } +
-                            fadeOut(Motion.spring(look)) + scaleOut(Motion.spring(look), targetScale = 0.97f),
-                    )
-            },
-            label = "tab",
-        ) { shown ->
-            when (shown) {
-                0 -> HomeScreen(lists[0], padding)
-                1 -> {
-                    TasksScreen(lists[1], padding, focus)
-                    LaunchedEffect(typeTask) {
-                        if (typeTask) {
-                            runCatching { focus.requestFocus() }
-                            typeTask = false
-                        }
-                    }
-                }
-                2 -> RemoteScreen(lists[2], padding)
-                else -> SettingsScreen(lists[3], padding)
-            }
-        }
-        JoinPrompt()
-        GlassTabBar(
-            tabs, tab, { index -> tab = index },
-            Modifier.align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-        )
+        const val ACTION_OPEN_TASK = "com.ondaero.android.OPEN_TASK"
     }
 }

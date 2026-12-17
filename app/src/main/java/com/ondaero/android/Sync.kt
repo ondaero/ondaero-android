@@ -345,7 +345,10 @@ object Sync {
                     // phone's own shown back to it would go round (MacroDroid tells every notification).
                     "note" -> if (message.optString("from") == "hub") {
                         val (title, text) = hubNote(data)
-                        onNote?.invoke(title, text)
+                        val task = data.optJSONObject("args")?.optString("task_id").orEmpty()
+                        // A task's reminder: shown once, whether this phone's own alarm or the hub came first.
+                        if (data.optString("code") == "reminder" && task.isNotEmpty()) Alarms.show(app, task, title, text)
+                        else onNote?.invoke(title, text)
                     }
                     "mixer" -> {
                         val apps = data.optJSONArray("apps") ?: JSONArray()
@@ -618,6 +621,9 @@ object Sync {
     private fun putting(task: Task): JSONObject =
         JSONObject().put("t", "task").put("op", "put").put("task", TaskFields.write(task))
 
+    /** How many task changes the hub has not confirmed yet. */
+    fun pending(): Int = synchronized(unsent) { unsent.size }
+
     /** Every unconfirmed task change, again: the hub takes each once, by its stamp. */
     private fun sendUnsent() {
         val messages = synchronized(unsent) {
@@ -699,6 +705,7 @@ object Sync {
     private fun keep() {
         if (!::app.isInitialized) return
         worker.execute {
+            Alarms.sync(app, _tasks.value, offsetMs)
             val timer = _timer.value
             val json = JSONObject()
                 .put("devices", JSONArray(_devices.value.map {

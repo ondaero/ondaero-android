@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.ondaero.android.ui
+
+import android.app.DatePickerDialog
+import android.app.NotificationManager
+import android.app.TimePickerDialog
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.R
+import com.ondaero.android.Sync
+import com.ondaero.android.TaskFields
+import com.ondaero.android.TaskPrefs
+import com.ondaero.android.TaskViews
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** What the sheet edits; saved as one change, or not at all. */
+private data class Draft(
+    val title: String,
+    val listId: String?,
+    val dueDate: String?,
+    val dueTime: String?,
+    val remindAtMs: Long?,
+    val myDay: Boolean,
+    val note: String,
+)
+
+private fun draftOf(task: Sync.Task, today: LocalDate) = Draft(
+    task.title, task.listId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs),
+    task.planDay == today.toString(), task.note,
+)
+
+/**
+ * A task opened over the list it is in: a sheet from below that rises as the keyboard opens. The title first, then
+ * its list, due date and reminder (apart), My day; notes below. Save is always at the top; closing with changes
+ * not saved asks first. The system Back closes a date or time picker before the sheet.
+ */
+@Composable
+fun TaskSheet(
+    task: Sync.Task,
+    lists: List<Sync.TaskList>,
+    close: () -> Unit,
+    completed: (Sync.Task) -> Unit,
+    deleted: (Sync.Task) -> Unit,
+) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val words = rememberWords()
+    val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
+    val today = LocalDate.now()
+    val original = remember(task.id) { draftOf(task, today) }
+    var draft by remember(task.id) { mutableStateOf(original) }
+    var asking by rememberSaveable { mutableStateOf(false) }
+    var titleMissing by remember { mutableStateOf(false) }
+    val dirty = draft != original
+    val sheet = rememberModalBottomSheetState(
+        skipPartiallyExpanded = false,
+        confirmValueChange = { value ->
+            if (value == SheetValue.Hidden && draft != original) {
+                asking = true
+                false
+            } else true
+        },
+    )
+    val scope = rememberCoroutineScope()
+    val ime = WindowInsets.isImeVisible
+    LaunchedEffect(ime) { if (ime) sheet.expand() }
+
+    fun save() {
+        if (draft.title.isBlank()) {
+            titleMissing = true
+            return
+        }
+        val d = draft
+        Sync.change(task) {
+            it.copy(
+                title = d.title, listId = d.listId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
+                remindAtMs = d.remindAtMs?.plus(Sync.offsetMs),
+                planDay = when {
+                    d.myDay == original.myDay -> it.planDay
+                    d.myDay -> today.toString()
+                    else -> null
+                },
+            )
+        }
+        scope.launch { sheet.hide() }.invokeOnCompletion { close() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (dirty) asking = true else close() },
+        sheetState = sheet,
+    ) {
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
+            // Cancel and Save stay at the top, above whatever the keyboard covers.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ if (dirty) asking = true else close() }) { Text(stringResource(R.string.pl_cancel)) }
+                Spacer(Modifier.weight(1f))
+                Button(::save) { Text(stringResource(R.string.pl_save)) }
+            }
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                OutlinedTextField(
+                    draft.title, { draft = draft.copy(title = it); if (it.isNotBlank()) titleMissing = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.titleLarge,
+                    placeholder = { Text(stringResource(R.string.pl_title_hint)) },
+                    isError = titleMissing,
+                    supportingText = if (titleMissing) ({ Text(stringResource(R.string.pl_quick_needs_title)) }) else null,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Spacer(Modifier.height(8.dp))
+                ListRow(draft.listId, lists) { draft = draft.copy(listId = it) }
+                DueRow(draft, words, today) { date, time -> draft = draft.copy(dueDate = date, dueTime = time) }
+                RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it) }
+                SheetLine(Icons.Rounded.WbSunny, stringResource(R.string.pl_in_my_day)) {
+                    Switch(draft.myDay, { draft = draft.copy(myDay = it) })
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    draft.note, { draft = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                    label = { Text(stringResource(R.string.pl_note)) },
+                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete)) {
+                        completed(task)
+                        close()
+                    }
+                    GlassButton(stringResource(R.string.pl_delete), danger = true) {
+                        deleted(task)
+                        close()
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(stringResource(R.string.pl_discard_title)) },
+            text = { Text(stringResource(R.string.pl_discard_body)) },
+            confirmButton = {
+                TextButton({ asking = false; save() }) { Text(stringResource(R.string.pl_save)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({ asking = false; close() }) { Text(stringResource(R.string.pl_discard), color = palette.danger) }
+                    TextButton({ asking = false }) { Text(stringResource(R.string.pl_keep_editing)) }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SheetLine(icon: ImageVector, label: String, value: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = LocalPalette.current.secondary)
+        Spacer(Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        value()
+    }
+}
+
+@Composable
+private fun ListRow(listId: String?, lists: List<Sync.TaskList>, chosen: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val name = lists.firstOrNull { it.id == listId }?.name ?: lists.firstOrNull { it.default }?.name
+        ?: stringResource(R.string.pl_default_list)
+    SheetLine(Icons.AutoMirrored.Rounded.List, stringResource(R.string.pl_list)) {
+        Box {
+            TextButton({ open = lists.isNotEmpty() }) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            DropdownMenu(open, { open = false }) {
+                lists.forEach { list ->
+                    DropdownMenuItem({ Text(list.name) }, onClick = { open = false; chosen(list.id) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DueRow(draft: Draft, words: Words, today: LocalDate, chosen: (String?, String?) -> Unit) {
+    val context = LocalContext.current
+    val date = draft.dueDate?.let(TaskFields::dateOf)
+    val time = draft.dueTime?.let(TaskFields::timeOf)
+    SheetLine(Icons.Rounded.Event, stringResource(R.string.pl_due)) {
+        TextButton({
+            val from = date ?: today
+            DatePickerDialog(context, { _, y, m, d -> chosen(LocalDate.of(y, m + 1, d).toString(), draft.dueTime) },
+                from.year, from.monthValue - 1, from.dayOfMonth).show()
+        }) { Text(date?.let { words.day(it) } ?: stringResource(R.string.pl_due_date)) }
+        if (date != null) {
+            TextButton({
+                val from = time ?: LocalTime.of(9, 0)
+                TimePickerDialog(context, { _, h, m -> chosen(draft.dueDate, TaskFields.timeText(LocalTime.of(h, m))) },
+                    from.hour, from.minute, words.twentyFour).show()
+            }) { Text(time?.let(words::time) ?: stringResource(R.string.pl_due_no_time)) }
+            IconButton({ chosen(null, null) }) { Icon(Icons.Rounded.Close, stringResource(R.string.pl_due_none)) }
+        }
+    }
+}
+
+/** The reminder, apart from the due date: this evening, tomorrow, a moment picked, or none; the exact moment shown. */
+@Composable
+private fun RemindRow(at: Long?, words: Words, prefs: TaskPrefs.Prefs, chosen: (Long?) -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val now = LocalDateTime.now()
+    val evening = TaskViews.thisEvening(now, prefs.eveningHour)
+    val tomorrow = TaskViews.tomorrow(now, prefs.morningHour)
+    SheetLine(Icons.Rounded.Notifications, stringResource(R.string.pl_remind)) {
+        Text(at?.let(words::moment) ?: stringResource(R.string.pl_remind_none),
+            color = if (at != null) palette.accent else palette.secondary, style = MaterialTheme.typography.bodyMedium)
+    }
+    FlowRow(Modifier.padding(start = 38.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (evening != null) {
+            val ms = TaskViews.millis(evening)
+            FilterChip(at == ms, { chosen(ms) }, { Text("${stringResource(R.string.pl_remind_evening)} · ${words.time(evening.toLocalTime())}") })
+        }
+        val morning = TaskViews.millis(tomorrow)
+        FilterChip(at == morning, { chosen(morning) }, { Text("${stringResource(R.string.pl_remind_tomorrow)} · ${words.time(tomorrow.toLocalTime())}") })
+        FilterChip(false, {
+            val from = at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() } ?: tomorrow
+            DatePickerDialog(context, { _, y, m, d ->
+                TimePickerDialog(context, { _, h, min ->
+                    chosen(TaskViews.millis(LocalDateTime.of(y, m + 1, d, h, min)))
+                }, from.hour, from.minute, words.twentyFour).show()
+            }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+        }, { Text(stringResource(R.string.pl_remind_pick)) })
+        FilterChip(at == null, { chosen(null) }, { Text(stringResource(R.string.pl_remind_none)) })
+    }
+    if (at != null && context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == false) {
+        Text(stringResource(R.string.pl_remind_off_notice), color = palette.danger,
+            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 38.dp, top = 4.dp))
+    }
+    Spacer(Modifier.size(4.dp))
+}
