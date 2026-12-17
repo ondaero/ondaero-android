@@ -2,7 +2,7 @@
 <resources>
     <!-- Welcome (first run) -->
     <string name="ob_welcome_title">Welcome to Ondaero</string>
-    <string name="ob_welcome_lead">Tasks, notes and your devices, in sync.</string>
+    <string name="ob_welcome_lead">Your tasks and notes on every device.</string>
     <string name="ob_local">Use on this device only</string>
     <string name="ob_local_about">Everything stays here. You can connect a hub later.</string>
     <string name="ob_join">Join a hub</string>
@@ -13,17 +13,18 @@
     <!-- A new hub: how to run it -->
     <string name="ob_new_step1">On the computer that will be the hub, install Docker and get Ondaero Hub\'s compose.yaml.</string>
     <string name="ob_new_step2">In that folder, start it:</string>
-    <string name="ob_new_step3">Then find the hub below and enter the setup code from its log.</string>
+    <string name="ob_new_step3">Then continue: find the hub and enter the setup code from its log.</string>
     <string name="ob_copy_command">Copy command</string>
     <string name="ob_copied">Copied</string>
-    <string name="ob_readme">How to install Ondaero Hub</string>
-    <string name="ob_next">Next</string>
+    <string name="ob_readme">Open guide</string>
 
     <!-- Find your hub -->
     <string name="ob_find_title">Find your hub</string>
     <string name="ob_find_searching">Looking for hubs on this network…</string>
     <string name="ob_find_none">No hub found on this network. Enter its address or scan its QR code.</string>
-    <string name="ob_find_again">Look again</string>
+    <string name="ob_found">On this network</string>
+    <string name="ob_find_other">Other ways to connect</string>
+    <string name="ob_find_again">Search again</string>
     <string name="ob_badge_setup">New hub — needs setup</string>
     <string name="ob_address">Enter address</string>
     <string name="ob_address_hint">host, host:port or https://host</string>

@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
@@ -129,6 +132,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     var welcomeCode by remember { mutableStateOf("") }
     fun chose() { onboarding.edit().putBoolean("offline_selected", true).apply() }
     fun continueOffline() {
+        tab = PlannerTabs.TODAY
         chose()
         welcome = null
         over = null
@@ -263,11 +267,14 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     BackHandler(over == null && tab != prefs.start.ordinal && openList == null) { tab = prefs.start.ordinal }
 
     welcome?.let { stage ->
+        // Getting started is its own screen: no tab bar or quick entry. The keyboard lifts the whole step (its
+        // pinned button with it), so the padding here leaves the keyboard out.
+        val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
         val full = PaddingValues(
-            start = safe.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
-            end = safe.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
-            top = safe.calculateTopPadding() + 8.dp,
-            bottom = safe.calculateBottomPadding() + 24.dp,
+            start = bars.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
+            end = bars.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
+            top = bars.calculateTopPadding() + 8.dp,
+            bottom = if (ime) 12.dp else bars.calculateBottomPadding() + 16.dp,
         )
         Box(Modifier.fillMaxSize().imePadding()) {
             Backdrop(depth = 0f, lift = { 0f })

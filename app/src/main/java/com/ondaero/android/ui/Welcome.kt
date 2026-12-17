@@ -5,8 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,13 +23,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
@@ -32,7 +46,7 @@ import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,8 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -75,9 +93,11 @@ private const val HUB_README = "https://github.com/ondaero/ondaero-hub#readme"
 private const val START_COMMAND = "docker compose up -d"
 
 /**
- * Getting started, full screen (onboarding spec C1–C5): Welcome's three choices, how to run a new hub, finding the
- * hub, setting it up or signing in, then the question about this phone's own tasks. [close] leaves it (back to the
- * planner); [useHere] is "Use on this device only".
+ * Getting started, its own full screen with no planner chrome (onboarding spec C1–C5), one step at a time: Welcome's
+ * three choices, how to run a new hub, finding the hub, setting it up or signing in, waiting for the other device,
+ * then the question about this phone's own tasks. Every step after Welcome has a top bar (Back and the step's
+ * title), its content, and its main button pinned at the bottom. [close] leaves it; [useHere] is "Use on this device
+ * only".
  */
 @Composable
 fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useHere: () -> Unit, startCode: String = "",
@@ -91,6 +111,7 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
     var problem by remember { mutableStateOf<Joining.Problem?>(null) }
     // Pairing secrets stay in memory only, never in the saved state.
     var code by remember(start) { mutableStateOf(startCode) }
+    val busy = step != null && step !is Joining.Step.Failed
 
     fun go(next: Stage) {
         if (next is Stage.Find && next.fromNewHub) fromNewHub = true
@@ -101,9 +122,11 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
     }
 
     fun back() {
-        if (step != null && step !is Joining.Step.Failed) return
-        val previous = Onboarding.back(stage, fromNewHub)
-        if (previous == null) close() else go(previous)
+        when (val action = Onboarding.onBack(stage, fromNewHub, busy, firstRun)) {
+            Onboarding.BackAction.Stay, Onboarding.BackAction.Leave -> Unit
+            Onboarding.BackAction.Close -> close()
+            is Onboarding.BackAction.Go -> go(action.stage)
+        }
     }
 
     fun joined() {
@@ -114,7 +137,7 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
     }
 
     fun run(work: ((Joining.Step) -> Unit) -> Unit) {
-        if (step != null && step !is Joining.Step.Failed) return
+        if (busy) return
         problem = null
         step = Joining.Step.Connecting
         scope.launch(Dispatchers.IO) {
@@ -125,85 +148,126 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
 
     fun join(ticket: Joining.Ticket) = run { tell -> Joining.join(context, ticket, tell) }
 
-    // On the first run, Back at Welcome leaves the app (no choice made yet); opened later, it goes back to the planner.
-    BackHandler(stage !is Stage.Done && !(firstRun && stage == Stage.Welcome)) { back() }
+    // System Back goes one step back; on the first run, at Welcome it leaves the app (no choice made yet).
+    BackHandler(Onboarding.onBack(stage, fromNewHub, busy, firstRun) != Onboarding.BackAction.Leave) { back() }
 
-    val busy = step != null && step !is Joining.Step.Failed
-    val titleBack: (() -> Unit)? = if (stage == Stage.Welcome || stage is Stage.Done || busy) null else ({ back() })
-    val state = rememberLazyListState()
-    LazyColumn(
-        state = state,
-        modifier = Modifier.fillMaxSize().hazeSource(LocalHaze.current, zIndex = 1f),
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(Ui.gap),
-    ) {
-        when (val now = stage) {
-            Stage.Welcome -> welcome(go = ::go, useHere = useHere)
-            Stage.NewHub -> newHub(back = titleBack) { go(Stage.Find(fromNewHub = true)) }
-            is Stage.Find -> item(key = "find") {
-                FindHub(titleBack, chosen = { go(Onboarding.afterFind(it)) }, scanned = { ticket ->
-                    val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false)
-                    code = ticket.code
-                    go(Stage.Code(hub))
-                    join(ticket)
-                })
+    val titleBack: (() -> Unit)? = if (Onboarding.showsBack(stage, busy)) ({ back() }) else null
+    AnimatedContent(stage, Modifier.fillMaxSize(), transitionSpec = { fadeIn().togetherWith(fadeOut()) },
+        contentKey = { it::class }, label = "onboarding") { now ->
+        when (now) {
+            Stage.Welcome -> Welcome(padding, go = ::go, useHere = useHere)
+            Stage.NewHub -> NewHub(padding, titleBack) { go(Stage.Find(fromNewHub = true)) }
+            is Stage.Find -> FindHub(padding, titleBack, chosen = { go(Onboarding.afterFind(it)) }, scanned = { ticket ->
+                val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false)
+                code = ticket.code
+                go(Stage.Code(hub))
+                join(ticket)
+            })
+            is Stage.Setup -> SetupHub(padding, now.hub, titleBack, step, problem,
+                signIn = { go(Stage.SignIn(now.hub.copy(setup = false))) }) { form ->
+                run { tell -> Joining.setup(context, now.hub, form, tell) }
             }
-            is Stage.Setup -> item(key = "setup") {
-                SetupHub(now.hub, titleBack, step, problem, signIn = { go(Stage.SignIn(now.hub.copy(setup = false))) }) { form ->
-                    run { tell -> Joining.setup(context, now.hub, form, tell) }
-                }
-            }
-            is Stage.SignIn -> signIn(now.hub, titleBack) { choice ->
+            is Stage.SignIn -> SignIn(padding, now.hub, titleBack) { choice ->
                 go(when (choice) {
                     Onboarding.Choice.DeviceCode -> Stage.Code(now.hub)
                     Onboarding.Choice.Invited -> Stage.Code(now.hub, invited = true)
                     Onboarding.Choice.Email -> Stage.Email(now.hub)
                 })
             }
-            is Stage.Code -> item(key = "code") {
-                CodeEntry(now.hub, now.invited, titleBack, code, { code = it }, step, problem) { ticket -> join(ticket) }
+            is Stage.Code -> CodeEntry(padding, now.hub, now.invited, titleBack, code, { code = it }, step, problem) { join(it) }
+            is Stage.Email -> {
+                // The stage changes as the code is mailed (sentTo); the one shown is always the latest.
+                val email = stage as? Stage.Email ?: now
+                EmailSignIn(padding, email, titleBack, step, problem, sent = { stage = email.copy(sentTo = it) }) { join(it) }
             }
-            is Stage.Email -> item(key = "email") {
-                EmailSignIn(now, titleBack, step, problem, sent = { stage = now.copy(sentTo = it) }) { ticket -> join(ticket) }
-            }
-            is Stage.Done -> item(key = "done") { Joined(now, close) }
+            is Stage.Done -> Joined(padding, now, close)
         }
     }
 }
 
-private fun LazyListScope.welcome(go: (Stage) -> Unit, useHere: () -> Unit) {
-    item(key = "welcome-title") {
-        Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 16.dp, start = 8.dp, end = 8.dp)) {
-            Text(stringResource(R.string.ob_welcome_title), style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.ob_welcome_lead), style = MaterialTheme.typography.titleMedium,
-                color = LocalPalette.current.secondary)
+/**
+ * One step of getting started, full screen: the top bar (Back and the step's title; none on Welcome and Done), the
+ * content scrolling between, and the step's main button(s) pinned at the bottom, over the keyboard.
+ */
+@Composable
+private fun StepScreen(
+    padding: PaddingValues,
+    title: String?,
+    back: (() -> Unit)?,
+    subtitle: String? = null,
+    bottom: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxSize().hazeSource(LocalHaze.current, zIndex = 1f).padding(padding)) {
+        if (title != null) AppTopBar(title, subtitle, back = back)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(Ui.gap),
+            content = content,
+        )
+        if (bottom != null) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = bottom)
         }
     }
-    item(key = "choice-local") {
-        BigChoice(Icons.Rounded.PhoneAndroid, stringResource(R.string.ob_local), stringResource(R.string.ob_local_about),
+}
+
+/** The step's main button, pinned at the bottom: filled once what it needs is there. */
+@Composable
+private fun PrimaryButton(text: String, ready: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
+    GlassButton(text, icon, Modifier.fillMaxWidth().heightIn(min = 52.dp), prominent = ready, onClick = onClick)
+}
+
+/** A short error, inline where it happened. */
+@Composable
+private fun InlineError(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = LocalPalette.current.danger,
+        modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+// Step 1: Welcome
+
+@Composable
+private fun Welcome(padding: PaddingValues, go: (Stage) -> Unit, useHere: () -> Unit) {
+    val palette = LocalPalette.current
+    StepScreen(padding, title = null, back = null) {
+        Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            AppLogo()
+            Spacer(Modifier.height(24.dp))
+            Text(stringResource(R.string.ob_welcome_title), style = MaterialTheme.typography.displaySmall,
+                textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.ob_welcome_lead), style = MaterialTheme.typography.titleMedium,
+                color = palette.secondary, textAlign = TextAlign.Center)
+        }
+        ChoiceCard(Icons.Rounded.PhoneAndroid, stringResource(R.string.ob_local), stringResource(R.string.ob_local_about),
             onClick = useHere)
-    }
-    item(key = "choice-join") {
-        BigChoice(Icons.AutoMirrored.Rounded.Login, stringResource(R.string.ob_join), stringResource(R.string.ob_join_about),
+        ChoiceCard(Icons.AutoMirrored.Rounded.Login, stringResource(R.string.ob_join), stringResource(R.string.ob_join_about),
             prominent = true) { go(Stage.Find()) }
-    }
-    item(key = "choice-new") {
-        BigChoice(Icons.Rounded.Dns, stringResource(R.string.ob_new), stringResource(R.string.ob_new_about)) {
+        ChoiceCard(Icons.Rounded.Dns, stringResource(R.string.ob_new), stringResource(R.string.ob_new_about)) {
             go(Stage.NewHub)
         }
     }
 }
 
-/** One of Welcome's three large choices. */
+/** The app's own mark, as on the launcher. */
 @Composable
-private fun BigChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, about: String,
-    prominent: Boolean = false, onClick: () -> Unit) {
+private fun AppLogo() {
+    Box(Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)).background(colorResource(R.color.launcher_background)),
+        contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_launcher_foreground), stringResource(R.string.app_name),
+            Modifier.requiredSize(144.dp))
+    }
+}
+
+/** A large tappable choice: its icon, title, one line about it, and a chevron. */
+@Composable
+private fun ChoiceCard(icon: ImageVector, title: String, about: String, prominent: Boolean = false, onClick: () -> Unit) {
     val palette = LocalPalette.current
     GlassCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, if (prominent) palette.accent else palette.good, 48.dp)
-            Spacer(Modifier.padding(start = 14.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(2.dp))
@@ -214,42 +278,64 @@ private fun BigChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
     }
 }
 
-private fun LazyListScope.newHub(back: (() -> Unit)?, next: () -> Unit) {
-    item(key = "new-title") { AppTopBar(stringResource(R.string.ob_new), back = back) }
-    item(key = "new-steps") {
-        val context = LocalContext.current
-        val palette = LocalPalette.current
-        val clipboard = LocalClipboardManager.current
-        var copied by remember { mutableStateOf(false) }
-        GlassCard {
-            Text("1. " + stringResource(R.string.ob_new_step1), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(12.dp))
-            Text("2. " + stringResource(R.string.ob_new_step2), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(6.dp))
+// Set up a new hub: the guide
+
+@Composable
+private fun NewHub(padding: PaddingValues, back: (() -> Unit)?, next: () -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    StepScreen(padding, stringResource(R.string.ob_new), back, bottom = {
+        PrimaryButton(stringResource(R.string.ob_continue), onClick = next)
+    }) {
+        GuideStep(1) { Text(stringResource(R.string.ob_new_step1), style = MaterialTheme.typography.bodyLarge) }
+        GuideStep(2) {
+            Text(stringResource(R.string.ob_new_step2), style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(8.dp))
             Text(START_COMMAND, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.padding(start = 4.dp))
-            GlassButton(stringResource(if (copied) R.string.ob_copied else R.string.ob_copy_command), Icons.Rounded.ContentCopy,
-                Modifier.padding(top = 8.dp)) {
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(palette.text.copy(alpha = if (palette.dark) 0.08f else 0.05f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp))
+            Spacer(Modifier.height(8.dp))
+            GlassButton(stringResource(if (copied) R.string.ob_copied else R.string.ob_copy_command), Icons.Rounded.ContentCopy) {
                 clipboard.setText(AnnotatedString(START_COMMAND))
                 copied = true
             }
-            Spacer(Modifier.height(12.dp))
-            Text("3. " + stringResource(R.string.ob_new_step3), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.ob_setup_code_where), style = MaterialTheme.typography.bodySmall, color = palette.secondary,
-                modifier = Modifier.padding(top = 4.dp))
-            TextButton(onClick = {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(HUB_README))) }
-            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ob_readme)) }
         }
-    }
-    item(key = "new-next") {
-        GlassButton(stringResource(R.string.ob_next), modifier = Modifier.fillMaxWidth(), prominent = true, onClick = next)
+        GuideStep(3) {
+            Text(stringResource(R.string.ob_new_step3), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.ob_setup_code_where), style = MaterialTheme.typography.bodySmall,
+                color = palette.secondary, modifier = Modifier.padding(top = 4.dp))
+        }
+        GlassButton(stringResource(R.string.ob_readme), Icons.AutoMirrored.Rounded.OpenInNew, Modifier.fillMaxWidth()) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(HUB_README))) }
+        }
     }
 }
 
+/** One numbered step of the guide. */
+@Composable
+private fun GuideStep(number: Int, content: @Composable ColumnScope.() -> Unit) {
+    val palette = LocalPalette.current
+    GlassCard {
+        Row {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center) {
+                Text(number.toString(), style = MaterialTheme.typography.titleMedium, color = palette.accent)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f).padding(top = 4.dp), content = content)
+        }
+    }
+}
+
+// Find your hub
+
 /** Hubs on this network (a new one marked), an address typed, or a QR code; tasks kept from an earlier hub first. */
 @Composable
-private fun FindHub(back: (() -> Unit)?, chosen: (Onboarding.Target) -> Unit, scanned: (Joining.Ticket) -> Unit) {
+private fun FindHub(padding: PaddingValues, back: (() -> Unit)?, chosen: (Onboarding.Target) -> Unit,
+    scanned: (Joining.Ticket) -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -280,8 +366,33 @@ private fun FindHub(back: (() -> Unit)?, chosen: (Onboarding.Target) -> Unit, sc
     }
     val scanPrompt = stringResource(R.string.ob_scan_prompt)
 
-    Column(verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
-        AppTopBar(stringResource(R.string.ob_find_title), back = back)
+    fun checkAddress() {
+        if (checking) return
+        val endpoint = HubEndpoint.parse(address)
+        val pin = HubEndpoint.pin(fingerprint)
+        when {
+            endpoint == null -> note = R.string.ob_address_invalid
+            fingerprint.isNotBlank() && pin == null -> note = R.string.ob_advanced_invalid
+            else -> {
+                checking = true
+                scope.launch {
+                    val hub = withContext(Dispatchers.IO) { Joining.info(endpoint.host, endpoint.port, pin) }
+                    checking = false
+                    if (hub == null) note = R.string.ob_address_not_reached else chosen(hub)
+                }
+            }
+        }
+    }
+
+    StepScreen(padding, stringResource(R.string.ob_find_title), back, bottom = {
+        if (manual) {
+            PrimaryButton(stringResource(if (checking) R.string.ob_checking else R.string.ob_continue),
+                ready = address.isNotBlank() && !checking) { checkAddress() }
+        } else {
+            PrimaryButton(stringResource(if (searching) R.string.ob_find_searching else R.string.ob_find_again),
+                ready = !searching, icon = Icons.Rounded.Refresh) { search() }
+        }
+    }) {
         if (prior) {
             GlassCard {
                 Text(stringResource(R.string.own_hub_retained), style = MaterialTheme.typography.bodyMedium)
@@ -290,53 +401,35 @@ private fun FindHub(back: (() -> Unit)?, chosen: (Onboarding.Target) -> Unit, sc
                 }
             }
         }
-        GlassCard(rows = true) {
-            if (searching) Text(stringResource(R.string.ob_find_searching), color = palette.secondary, modifier = Modifier.rowInset())
-            found?.let { list ->
-                if (list.isEmpty() && !searching) {
-                    Text(stringResource(R.string.ob_find_none), color = palette.secondary, modifier = Modifier.rowInset())
-                }
-                list.forEach { hub ->
-                    GlassRow(hub.name, hub.host, leading = { IconTile(Icons.Rounded.Computer, if (hub.setup) palette.accent else palette.good) },
-                        onClick = { chosen(Onboarding.target(hub)) }) {
-                        if (hub.setup) StatusPill(stringResource(R.string.ob_badge_setup), palette.accent)
-                    }
+        SectionTitle(stringResource(R.string.ob_found))
+        val list = found.orEmpty()
+        if (searching && list.isEmpty()) {
+            GlassCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = palette.accent, strokeWidth = 2.5.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(R.string.ob_find_searching), color = palette.secondary)
                 }
             }
-            GlassRow(stringResource(R.string.ob_find_again), leading = { IconTile(Icons.Rounded.Refresh, palette.secondary) },
-                onClick = if (searching) null else ({ search() }))
+        } else if (list.isEmpty()) {
+            GlassCard { Text(stringResource(R.string.ob_find_none), color = palette.secondary) }
         }
+        list.forEach { hub -> FoundHubCard(hub) { chosen(Onboarding.target(hub)) } }
+
+        SectionTitle(stringResource(R.string.ob_find_other))
         GlassCard(rows = true) {
             GlassRow(stringResource(R.string.ob_scan), leading = { IconTile(Icons.Rounded.QrCodeScanner, palette.accent) }, onClick = {
                 note = null
                 scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt)
                     .setBeepEnabled(false).setOrientationLocked(false))
-            })
+            }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary) }
             GlassRow(stringResource(R.string.ob_address), leading = { IconTile(Icons.Rounded.Edit, palette.accent) },
-                onClick = { manual = !manual })
+                onClick = { manual = !manual; note = null })
             if (manual) CardBlock {
                 Field(stringResource(R.string.ob_address_hint), address, { address = it; note = null }, keyboard = KeyboardType.Uri)
                 TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.ob_advanced), color = palette.secondary) }
                 if (advanced) {
                     Field(stringResource(R.string.ob_advanced_check), fingerprint, { fingerprint = it; note = null })
-                }
-                val endpoint = HubEndpoint.parse(address)
-                val pin = HubEndpoint.pin(fingerprint)
-                GlassButton(stringResource(if (checking) R.string.ob_checking else R.string.ob_continue), modifier = Modifier.fillMaxWidth(),
-                    prominent = true) {
-                    if (checking) return@GlassButton
-                    when {
-                        endpoint == null -> note = R.string.ob_address_invalid
-                        fingerprint.isNotBlank() && pin == null -> note = R.string.ob_advanced_invalid
-                        else -> {
-                            checking = true
-                            scope.launch {
-                                val hub = withContext(Dispatchers.IO) { Joining.info(endpoint.host, endpoint.port, pin) }
-                                checking = false
-                                if (hub == null) note = R.string.ob_address_not_reached else chosen(hub)
-                            }
-                        }
-                    }
                 }
             }
             note?.let { Text(stringResource(it), color = palette.danger, modifier = Modifier.rowInset()) }
@@ -345,6 +438,27 @@ private fun FindHub(back: (() -> Unit)?, chosen: (Onboarding.Target) -> Unit, sc
     if (clearing) ClearPreviousDialog(dismiss = { clearing = false }) {
         clearing = false
         prior = false
+    }
+}
+
+/** A hub found on this network, as a card: name, address, and the badge when it still needs setting up. */
+@Composable
+private fun FoundHubCard(hub: Joining.Found, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    GlassCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Computer, if (hub.setup) palette.accent else palette.good, 44.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(hub.name, style = MaterialTheme.typography.titleMedium)
+                Text(hub.host, style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
+                if (hub.setup) {
+                    Spacer(Modifier.height(6.dp))
+                    StatusPill(stringResource(R.string.ob_badge_setup), palette.accent)
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+        }
     }
 }
 
@@ -362,65 +476,64 @@ private fun AdvancedLine(hub: Onboarding.Target) {
     }
 }
 
+// Set up (a hub in setup)
+
 @Composable
-private fun SetupHub(hub: Onboarding.Target, back: (() -> Unit)?, step: Joining.Step?, problem: Joining.Problem?, signIn: () -> Unit,
-    setUp: (Joining.SetupForm) -> Unit) {
+private fun SetupHub(padding: PaddingValues, hub: Onboarding.Target, back: (() -> Unit)?, step: Joining.Step?,
+    problem: Joining.Problem?, signIn: () -> Unit, setUp: (Joining.SetupForm) -> Unit) {
     val palette = LocalPalette.current
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var hubName by remember(hub) { mutableStateOf(hub.name) }
-    Column(verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
-        AppTopBar(stringResource(R.string.ob_setup_title, hub.name), back = back)
-        if (step != null && step !is Joining.Step.Failed) { Progress(step); return@Column }
-        problem?.let { ProblemCard(it) }
-        if (problem == Joining.Problem.AlreadySetUp) {
-            GlassButton(stringResource(R.string.ob_join), modifier = Modifier.fillMaxWidth(), prominent = true, onClick = signIn)
+    val title = stringResource(R.string.ob_setup_title, hub.name)
+    if (step != null && step !is Joining.Step.Failed) { Waiting(padding, title, step); return }
+    val ready = Onboarding.setupReady(code, name, email, hubName)
+    StepScreen(padding, title, back, bottom = {
+        PrimaryButton(stringResource(R.string.ob_setup_go), ready) {
+            if (ready) setUp(Joining.SetupForm(code, name, email, hubName))
         }
+    }) {
         GlassCard {
             Field(stringResource(R.string.ob_setup_code), code, { code = it.uppercase() })
             Text(stringResource(R.string.ob_setup_code_where), style = MaterialTheme.typography.bodySmall, color = palette.secondary,
                 modifier = Modifier.padding(start = 4.dp))
             Field(stringResource(R.string.ob_your_name), name, { name = it })
-            if (name.isNotBlank() && Onboarding.name(name) == null) Text(stringResource(R.string.ob_name_invalid), color = palette.danger)
+            if (name.isNotBlank() && Onboarding.name(name) == null) InlineError(stringResource(R.string.ob_name_invalid))
             Field(stringResource(R.string.ob_email_optional), email, { email = it }, keyboard = KeyboardType.Email)
-            if (!Onboarding.optionalEmailOk(email)) Text(stringResource(R.string.ob_email_invalid), color = palette.danger)
+            if (!Onboarding.optionalEmailOk(email)) InlineError(stringResource(R.string.ob_email_invalid))
             Field(stringResource(R.string.ob_hub_name), hubName, { hubName = it })
-            Spacer(Modifier.height(8.dp))
-            val ready = Onboarding.setupReady(code, name, email, hubName)
-            GlassButton(stringResource(R.string.ob_setup_go), modifier = Modifier.fillMaxWidth(), prominent = ready) {
-                if (ready) setUp(Joining.SetupForm(code, name, email, hubName))
+            problem?.let { InlineError(problemText(it)) }
+            if (problem == Joining.Problem.AlreadySetUp) {
+                Spacer(Modifier.height(8.dp))
+                GlassButton(stringResource(R.string.ob_join), Icons.AutoMirrored.Rounded.Login, onClick = signIn)
             }
             AdvancedLine(hub)
         }
     }
 }
 
-private fun LazyListScope.signIn(hub: Onboarding.Target, back: (() -> Unit)?, choose: (Onboarding.Choice) -> Unit) {
-    item(key = "signin-title") { AppTopBar(stringResource(R.string.ob_signin_title, hub.name), back = back) }
-    item(key = "signin-choices") {
-        val palette = LocalPalette.current
-        GlassCard(rows = true) {
-            Onboarding.choices(hub).forEach { choice ->
-                val (icon, title, about) = when (choice) {
-                    Onboarding.Choice.DeviceCode -> Triple(Icons.Rounded.Key, R.string.ob_choice_device, R.string.ob_choice_device_about)
-                    Onboarding.Choice.Email -> Triple(Icons.Rounded.Email, R.string.ob_choice_email, R.string.ob_choice_email_about)
-                    Onboarding.Choice.Invited -> Triple(Icons.Rounded.AddCircleOutline, R.string.ob_choice_invited, R.string.ob_choice_invited_about)
-                }
-                GlassRow(stringResource(title), stringResource(about), leading = { IconTile(icon, palette.accent) },
-                    onClick = { choose(choice) }) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
-                }
+// Sign in (a hub in use)
+
+@Composable
+private fun SignIn(padding: PaddingValues, hub: Onboarding.Target, back: (() -> Unit)?, choose: (Onboarding.Choice) -> Unit) {
+    StepScreen(padding, stringResource(R.string.ob_signin_title, hub.name), back) {
+        Onboarding.choices(hub).forEach { choice ->
+            val (icon, title, about) = when (choice) {
+                Onboarding.Choice.DeviceCode -> Triple(Icons.Rounded.Key, R.string.ob_choice_device, R.string.ob_choice_device_about)
+                Onboarding.Choice.Email -> Triple(Icons.Rounded.Email, R.string.ob_choice_email, R.string.ob_choice_email_about)
+                Onboarding.Choice.Invited -> Triple(Icons.Rounded.AddCircleOutline, R.string.ob_choice_invited, R.string.ob_choice_invited_about)
             }
-            AdvancedLine(hub)
+            ChoiceCard(icon, stringResource(title), stringResource(about), prominent = true) { choose(choice) }
         }
+        AdvancedLine(hub)
     }
 }
 
 /** A code from another device or an invite: typed, pasted as a link, or scanned. */
 @Composable
-private fun CodeEntry(hub: Onboarding.Target, invited: Boolean, back: (() -> Unit)?, code: String, change: (String) -> Unit,
-    step: Joining.Step?, problem: Joining.Problem?, join: (Joining.Ticket) -> Unit) {
+private fun CodeEntry(padding: PaddingValues, hub: Onboarding.Target, invited: Boolean, back: (() -> Unit)?, code: String,
+    change: (String) -> Unit, step: Joining.Step?, problem: Joining.Problem?, join: (Joining.Ticket) -> Unit) {
     val palette = LocalPalette.current
     var wrongScan by remember { mutableStateOf(false) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
@@ -429,36 +542,37 @@ private fun CodeEntry(hub: Onboarding.Target, invited: Boolean, back: (() -> Uni
         if (ticket != null) { change(ticket.code); join(ticket) }
     }
     val scanPrompt = stringResource(R.string.ob_scan_prompt)
-    Column(verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
-        AppTopBar(stringResource(if (invited) R.string.ob_choice_invited else R.string.ob_choice_device), hub.name, back = back)
-        if (step != null && step !is Joining.Step.Failed) { Progress(step); return@Column }
-        problem?.let { ProblemCard(it) }
+    val title = stringResource(if (invited) R.string.ob_choice_invited else R.string.ob_choice_device)
+    if (step != null && step !is Joining.Step.Failed) { Waiting(padding, title, step, hub.name); return }
+    val typed = Onboarding.typed(code)
+    val ready = typed is Onboarding.Typed.Link || (typed is Onboarding.Typed.Code && Onboarding.deviceCodeReady(code))
+    StepScreen(padding, title, back, subtitle = hub.name, bottom = {
+        PrimaryButton(stringResource(R.string.ob_join_go), ready) {
+            when (typed) {
+                is Onboarding.Typed.Link -> join(typed.ticket)
+                is Onboarding.Typed.Code -> if (ready) join(hub.ticket(typed.code))
+                null -> Unit
+            }
+        }
+    }) {
         GlassCard {
             Text(stringResource(if (invited) R.string.ob_choice_invited_about else R.string.ob_choice_device_about),
                 style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(4.dp))
             Field(stringResource(R.string.ob_code_label), code, { change(it); wrongScan = false })
             Text(stringResource(if (invited) R.string.ob_code_invited_hint else R.string.ob_code_device_hint),
                 style = MaterialTheme.typography.bodySmall, color = palette.secondary, modifier = Modifier.padding(start = 4.dp))
-            val typed = Onboarding.typed(code)
             if (typed is Onboarding.Typed.Link) {
                 Text(stringResource(R.string.ob_link_hub, typed.ticket.name), color = palette.secondary,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp))
             }
-            if (wrongScan) Text(stringResource(R.string.ob_scan_wrong), color = palette.danger)
-            Spacer(Modifier.height(8.dp))
-            val ready = typed is Onboarding.Typed.Link || (typed is Onboarding.Typed.Code && Onboarding.deviceCodeReady(code))
-            GlassButton(stringResource(R.string.ob_join_go), modifier = Modifier.fillMaxWidth(), prominent = ready) {
-                when (typed) {
-                    is Onboarding.Typed.Link -> join(typed.ticket)
-                    is Onboarding.Typed.Code -> if (ready) join(hub.ticket(typed.code))
-                    null -> Unit
-                }
-            }
-            if (!invited) {
-                GlassButton(stringResource(R.string.ob_scan), Icons.Rounded.QrCodeScanner, Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt)
-                        .setBeepEnabled(false).setOrientationLocked(false))
-                }
+            if (wrongScan) InlineError(stringResource(R.string.ob_scan_wrong))
+            problem?.let { InlineError(problemText(it)) }
+        }
+        if (!invited) {
+            GlassButton(stringResource(R.string.ob_scan), Icons.Rounded.QrCodeScanner, Modifier.fillMaxWidth()) {
+                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt)
+                    .setBeepEnabled(false).setOrientationLocked(false))
             }
         }
     }
@@ -466,112 +580,125 @@ private fun CodeEntry(hub: Onboarding.Target, invited: Boolean, back: (() -> Uni
 
 /** Sign-in by e-mail: the address, then the 8-letter code mailed to it. */
 @Composable
-private fun EmailSignIn(stage: Stage.Email, back: (() -> Unit)?, step: Joining.Step?, problem: Joining.Problem?,
-    sent: (String) -> Unit, join: (Joining.Ticket) -> Unit) {
+private fun EmailSignIn(padding: PaddingValues, stage: Stage.Email, back: (() -> Unit)?, step: Joining.Step?,
+    problem: Joining.Problem?, sent: (String) -> Unit, join: (Joining.Ticket) -> Unit) {
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf(stage.sentTo.orEmpty()) }
     var code by remember { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Int?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
-        AppTopBar(stringResource(R.string.ob_choice_email), stage.hub.name, back = back)
-        if (step != null && step !is Joining.Step.Failed) { Progress(step); return@Column }
-        problem?.let { ProblemCard(it) }
+    val title = stringResource(R.string.ob_choice_email)
+    if (step != null && step !is Joining.Step.Failed) { Waiting(padding, title, step, stage.hub.name); return }
+
+    fun send() {
+        if (asking) return
+        if (Onboarding.email(email) == null) { note = R.string.ob_email_invalid; return }
+        asking = true
+        scope.launch {
+            val answer = withContext(Dispatchers.IO) { Joining.emailCode(stage.hub, email) }
+            asking = false
+            when (answer) {
+                Joining.Mailed.Sent -> sent(Onboarding.email(email) ?: email)
+                Joining.Mailed.TooMany -> note = R.string.ob_email_too_many
+                Joining.Mailed.NotOffered -> note = R.string.ob_email_not_offered
+                Joining.Mailed.NotReached -> note = R.string.ob_email_not_reached
+            }
+        }
+    }
+
+    StepScreen(padding, title, back, subtitle = stage.hub.name, bottom = {
+        if (stage.sentTo == null) {
+            PrimaryButton(stringResource(if (asking) R.string.ob_checking else R.string.ob_email_send),
+                Onboarding.email(email) != null && !asking) { send() }
+        } else {
+            val ready = Onboarding.emailCodeReady(code)
+            PrimaryButton(stringResource(R.string.ob_join_go), ready) { if (ready) join(stage.hub.ticket(code)) }
+        }
+    }) {
         GlassCard {
             if (stage.sentTo == null) {
                 Field(stringResource(R.string.ob_email_label), email, { email = it; note = null }, keyboard = KeyboardType.Email)
-                Spacer(Modifier.height(8.dp))
-                val ready = Onboarding.email(email) != null && !asking
-                GlassButton(stringResource(if (asking) R.string.ob_checking else R.string.ob_email_send), modifier = Modifier.fillMaxWidth(),
-                    prominent = ready) {
-                    if (!ready) { if (!asking) note = R.string.ob_email_invalid; return@GlassButton }
-                    asking = true
-                    scope.launch {
-                        val answer = withContext(Dispatchers.IO) { Joining.emailCode(stage.hub, email) }
-                        asking = false
-                        when (answer) {
-                            Joining.Mailed.Sent -> sent(Onboarding.email(email) ?: email)
-                            Joining.Mailed.TooMany -> note = R.string.ob_email_too_many
-                            Joining.Mailed.NotOffered -> note = R.string.ob_email_not_offered
-                            Joining.Mailed.NotReached -> note = R.string.ob_email_not_reached
-                        }
-                    }
-                }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTile(Icons.Rounded.MarkEmailRead, palette.good)
-                    Spacer(Modifier.padding(start = 12.dp))
+                    Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.ob_email_sent), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(4.dp))
                 Field(stringResource(R.string.ob_email_code), code, { code = it.uppercase() })
-                Spacer(Modifier.height(8.dp))
-                val ready = Onboarding.emailCodeReady(code)
-                GlassButton(stringResource(R.string.ob_join_go), modifier = Modifier.fillMaxWidth(), prominent = ready) {
-                    if (ready) join(stage.hub.ticket(code))
+            }
+            note?.let { InlineError(stringResource(it)) }
+            problem?.let { InlineError(problemText(it)) }
+        }
+    }
+}
+
+/** Waiting on the hub, or on the other device: the six digits to compare, large, while it decides. */
+@Composable
+private fun Waiting(padding: PaddingValues, title: String, step: Joining.Step, subtitle: String? = null) {
+    val palette = LocalPalette.current
+    StepScreen(padding, title, back = null, subtitle = subtitle) {
+        Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            when (step) {
+                is Joining.Step.Confirm -> {
+                    Text(stringResource(R.string.ob_confirm), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(24.dp))
+                    Text(Onboarding.check(step.check),
+                        style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace),
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(24.dp))
+                    Text(stringResource(R.string.ob_confirm_hint), color = palette.secondary, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(32.dp))
+                    CircularProgressIndicator(Modifier.size(28.dp), color = palette.accent, strokeWidth = 3.dp)
+                }
+                Joining.Step.Done -> {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = palette.good, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(R.string.connect_done), style = MaterialTheme.typography.titleLarge)
+                }
+                else -> {
+                    CircularProgressIndicator(Modifier.size(48.dp), color = palette.accent, strokeWidth = 4.dp)
+                    Spacer(Modifier.height(20.dp))
+                    Text(stringResource(R.string.connect_checking), style = MaterialTheme.typography.titleLarge)
                 }
             }
-            note?.let { Text(stringResource(it), color = palette.danger, modifier = Modifier.padding(top = 8.dp)) }
         }
     }
 }
 
 /** Joined: "Connected to <hub>.", and once, whether this phone's own tasks move there. */
 @Composable
-private fun Joined(stage: Stage.Done, close: () -> Unit) {
+private fun Joined(padding: PaddingValues, stage: Stage.Done, close: () -> Unit) {
     val palette = LocalPalette.current
     val listName = stringResource(R.string.ob_local_list)
     val ask by Sync.localAsk.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(Ui.gap), modifier = Modifier.padding(top = 40.dp)) {
-        GlassCard {
-            Text(stringResource(R.string.ob_connected, stage.hubName), style = MaterialTheme.typography.headlineSmall)
-            if (ask > 0) {
-                Spacer(Modifier.height(16.dp))
-                Text(pluralStringResource(R.plurals.ob_move_question, ask, ask), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.ob_move_about), style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
-                Spacer(Modifier.height(12.dp))
-                GlassButton(stringResource(R.string.ob_move), modifier = Modifier.fillMaxWidth(), prominent = true) {
-                    Sync.moveLocal()
-                    close()
-                }
-                Spacer(Modifier.height(8.dp))
-                GlassButton(stringResource(R.string.ob_keep), modifier = Modifier.fillMaxWidth()) {
-                    Sync.keepLocal(listName)
-                    close()
-                }
-            } else {
-                Spacer(Modifier.height(16.dp))
-                GlassButton(stringResource(R.string.ob_done), modifier = Modifier.fillMaxWidth(), prominent = true, onClick = close)
+    StepScreen(padding, title = null, back = null, bottom = {
+        if (ask > 0) {
+            PrimaryButton(stringResource(R.string.ob_move)) {
+                Sync.moveLocal()
+                close()
             }
+            GlassButton(stringResource(R.string.ob_keep), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Sync.keepLocal(listName)
+                close()
+            }
+        } else {
+            PrimaryButton(stringResource(R.string.ob_done), onClick = close)
         }
-    }
-}
-
-@Composable
-private fun ProblemCard(problem: Joining.Problem) {
-    GlassCard { Text(problemText(problem), style = MaterialTheme.typography.bodyLarge, color = LocalPalette.current.danger) }
-}
-
-@Composable
-private fun Progress(step: Joining.Step) {
-    val palette = LocalPalette.current
-    GlassCard {
-        when (step) {
-            is Joining.Step.Confirm -> {
-                Text(stringResource(R.string.ob_confirm), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(16.dp))
-                Text(Onboarding.check(step.check),
-                    style = MaterialTheme.typography.displayMedium.copy(fontFamily = FontFamily.Monospace),
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.ob_confirm_hint), color = palette.secondary)
-            }
-            Joining.Step.Done -> Text(stringResource(R.string.connect_done), style = MaterialTheme.typography.titleLarge)
-            else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.Wifi, palette.accent)
-                Spacer(Modifier.padding(start = 12.dp))
-                Text(stringResource(R.string.connect_checking), style = MaterialTheme.typography.titleLarge)
+    }) {
+        Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = palette.good, modifier = Modifier.size(72.dp))
+            Spacer(Modifier.height(20.dp))
+            Text(stringResource(R.string.ob_connected, stage.hubName), style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center)
+            if (ask > 0) {
+                Spacer(Modifier.height(32.dp))
+                GlassCard {
+                    Text(pluralStringResource(R.plurals.ob_move_question, ask, ask), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.ob_move_about), style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
+                }
             }
         }
     }

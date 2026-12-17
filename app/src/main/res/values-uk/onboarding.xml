@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ob_welcome_title">Вітаємо в Ondaero</string>
-    <string name="ob_welcome_lead">Завдання, нотатки й ваші пристрої — синхронно.</string>
+    <string name="ob_welcome_lead">Ваші завдання й нотатки — на всіх пристроях.</string>
     <string name="ob_local">Лише на цьому пристрої</string>
     <string name="ob_local_about">Усе залишається тут. Хаб можна підключити пізніше.</string>
     <string name="ob_join">Підключитися до хаба</string>
@@ -11,15 +11,16 @@
 
     <string name="ob_new_step1">На комп’ютері, який стане хабом, встановіть Docker і завантажте compose.yaml Ondaero Hub.</string>
     <string name="ob_new_step2">У цій теці запустіть його:</string>
-    <string name="ob_new_step3">Потім знайдіть хаб нижче й введіть код налаштування з його журналу.</string>
+    <string name="ob_new_step3">Потім продовжте: знайдіть хаб і введіть код налаштування з його журналу.</string>
     <string name="ob_copy_command">Скопіювати команду</string>
     <string name="ob_copied">Скопійовано</string>
-    <string name="ob_readme">Як встановити Ondaero Hub</string>
-    <string name="ob_next">Далі</string>
+    <string name="ob_readme">Відкрити інструкцію</string>
 
     <string name="ob_find_title">Знайдіть свій хаб</string>
     <string name="ob_find_searching">Шукаємо хаби в цій мережі…</string>
     <string name="ob_find_none">У цій мережі хаб не знайдено. Введіть його адресу або відскануйте QR-код.</string>
+    <string name="ob_found">У цій мережі</string>
+    <string name="ob_find_other">Інші способи підключитися</string>
     <string name="ob_find_again">Шукати знову</string>
     <string name="ob_badge_setup">Новий хаб — потрібне налаштування</string>
     <string name="ob_address">Ввести адресу</string>

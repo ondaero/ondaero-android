@@ -85,6 +85,27 @@ object Onboarding {
         is Stage.Done -> null
     }
 
+    /** What Back does on a step of getting started (system Back and the top bar's arrow alike). */
+    sealed interface BackAction {
+        /** Nothing: a join is under way, or Done waits for its answer. */
+        data object Stay : BackAction
+        /** Not handled here: on the first run Welcome lets the system leave the app (no choice made yet). */
+        data object Leave : BackAction
+        /** Getting started closes, back to where it was opened from. */
+        data object Close : BackAction
+        /** The step before. */
+        data class Go(val stage: Stage) : BackAction
+    }
+
+    fun onBack(stage: Stage, cameFromNewHub: Boolean, busy: Boolean, firstRun: Boolean): BackAction = when {
+        busy || stage is Stage.Done -> BackAction.Stay
+        stage == Stage.Welcome -> if (firstRun) BackAction.Leave else BackAction.Close
+        else -> back(stage, cameFromNewHub)?.let { BackAction.Go(it) } ?: BackAction.Close
+    }
+
+    /** The top bar's back arrow: on every step but Welcome and Done, and not while a join is under way. */
+    fun showsBack(stage: Stage, busy: Boolean): Boolean = !busy && stage != Stage.Welcome && stage !is Stage.Done
+
     /** A person's name as the hub takes it: trimmed, 1–40 characters. */
     fun name(text: String): String? = text.trim().takeIf { it.length in 1..40 }
 

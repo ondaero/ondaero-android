@@ -90,6 +90,31 @@ class OnboardingTest {
         assertNull(Onboarding.back(Stage.Done("Home", 3)))
     }
 
+    @Test fun systemBackGoesToThePreviousStep() {
+        val back = Onboarding.BackAction.Go(Stage.Find(fromNewHub = true))
+        assertEquals(back, Onboarding.onBack(Stage.Setup(hub.copy(setup = true)), cameFromNewHub = true, busy = false, firstRun = true))
+        assertEquals(Onboarding.BackAction.Go(Stage.Welcome), Onboarding.onBack(Stage.NewHub, false, busy = false, firstRun = true))
+        assertEquals(Onboarding.BackAction.Go(Stage.SignIn(hub)), Onboarding.onBack(Stage.Code(hub), false, busy = false, firstRun = false))
+    }
+
+    @Test fun welcomeLeavesOnTheFirstRunAndClosesWhenReopened() {
+        assertEquals(Onboarding.BackAction.Leave, Onboarding.onBack(Stage.Welcome, false, busy = false, firstRun = true))
+        assertEquals(Onboarding.BackAction.Close, Onboarding.onBack(Stage.Welcome, false, busy = false, firstRun = false))
+    }
+
+    @Test fun backWaitsWhileJoiningAndOnDone() {
+        assertEquals(Onboarding.BackAction.Stay, Onboarding.onBack(Stage.Code(hub), false, busy = true, firstRun = false))
+        assertEquals(Onboarding.BackAction.Stay, Onboarding.onBack(Stage.Done("Home", 2), false, busy = false, firstRun = false))
+    }
+
+    @Test fun theBackArrowShowsOnTheStepsBetween() {
+        assertFalse(Onboarding.showsBack(Stage.Welcome, busy = false))
+        assertFalse(Onboarding.showsBack(Stage.Done("Home", 0), busy = false))
+        assertFalse(Onboarding.showsBack(Stage.Email(hub), busy = true))
+        assertTrue(Onboarding.showsBack(Stage.Find(), busy = false))
+        assertTrue(Onboarding.showsBack(Stage.NewHub, busy = false))
+    }
+
     @Test fun setupAsksForTheCodeAndAName() {
         assertTrue(Onboarding.setupReady("abcd-efgh-jklm", " Anna ", "", "Home"))
         assertTrue(Onboarding.setupReady("ABCDEFGHJKLM", "Anna", "Anna@Example.test", ""))
