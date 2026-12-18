@@ -143,7 +143,7 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
 
     Page(stringResource(R.string.devices_title), state, padding, back = back) {
         item(key = "profile-title") { SectionTitle(stringResource(R.string.profile_title)) }
-        item(key = "profile") { ProfileCard(signOut = { leaving = true }) }
+        item(key = "profile") { ProfileCard(signOut = { leaving = true }, deleted = back) }
         item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title)) }
         item(key = "list") {
             GlassCard(rows = true) {

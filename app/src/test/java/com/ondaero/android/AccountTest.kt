@@ -142,6 +142,17 @@ class AccountTest {
         assertEquals(Account.EmailChange.Failed(""), Account.emailChangeAnswer(200, "{}"))
     }
 
+    @Test fun deletingTheAccountIsACodeThenItsProof() {
+        assertEquals(Account.Deletion.Sent, Account.deletionAnswer(200, """{"sent":true,"expires_in":600}"""))
+        assertEquals(Account.Deletion.Deleted, Account.deletionAnswer(200, """{"deleted":true}"""))
+        assertEquals(Account.Deletion.WrongCode, Account.deletionAnswer(403, error("wrong_code")))
+        assertEquals(Account.Deletion.NoEmail, Account.deletionAnswer(409, error("no_email")))
+        assertEquals(Account.Deletion.TooMany, Account.deletionAnswer(429, error("rate_limited")))
+        assertEquals(Account.Deletion.Busy, Account.deletionAnswer(503, error("mail_busy")))
+        assertEquals(Account.Deletion.Failed, Account.deletionAnswer(401, "unauthorized"))
+        assertEquals(Account.Deletion.Failed, Account.deletionAnswer(200, "{}"))
+    }
+
     @Test fun recoveryOpensADayAfterTheFirstWait() {
         assertFalse(Account.recoverable(1_000, 0))
         assertFalse(Account.recoverable(1_000, 2_000))

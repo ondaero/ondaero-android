@@ -243,6 +243,27 @@ object Account {
         return EmailChange.Failed(answer?.optJSONObject("error")?.optString("field").orEmpty())
     }
 
+    /** What asking for the deletion code, or deleting, came to. */
+    enum class Deletion { Sent, Deleted, WrongCode, NoEmail, TooMany, Busy, Failed }
+
+    fun deletionAnswer(status: Int, text: String): Deletion {
+        if (status == 200) {
+            val answer = runCatching { JSONObject(text) }.getOrNull() ?: return Deletion.Failed
+            return when {
+                answer.optBoolean("deleted") -> Deletion.Deleted
+                answer.optBoolean("sent") -> Deletion.Sent
+                else -> Deletion.Failed
+            }
+        }
+        return when (errorCode(text)) {
+            "wrong_code" -> Deletion.WrongCode
+            "no_email" -> Deletion.NoEmail
+            "rate_limited" -> Deletion.TooMany
+            "mail_busy" -> Deletion.Busy
+            else -> if (status == 403) Deletion.WrongCode else Deletion.Failed
+        }
+    }
+
     /** A request of this phone to its cloud hub, with its token: (status, body), or null when not reached. */
     private fun call(context: Context, method: String, path: String, payload: JSONObject): Pair<Int, String>? {
         if (!Hub.isCloud(context)) return null
@@ -272,6 +293,30 @@ object Account {
 
     private fun keepEmail(context: Context, email: String) {
         Hub.prefs(context).edit().putString("account_email", email).apply()
+    }
+
+    /** Step one of deleting the account: a code to its address. */
+    fun deletionCode(context: Context): Deletion =
+        call(context, "POST", "/v1/account/delete-code", JSONObject())?.let { (status, text) -> deletionAnswer(status, text) }
+            ?: Deletion.Failed
+
+    /** Step two: the account goes, with every device of it. The proof is bound as a sign-in's ([Cloud.binding]). */
+    fun delete(context: Context, code: String): Deletion {
+        val digits = code(code) ?: return Deletion.WrongCode
+        val origin = Hub.addresses(context).firstOrNull() ?: return Deletion.Failed
+        val info = info(context, origin) ?: return Deletion.Failed
+        val binding = Cloud.binding(origin, info.url, BuildConfig.DEBUG) ?: return Deletion.Failed
+        val (status, text) = call(context, "POST", "/v1/account/delete",
+            JSONObject().put("proof", Joining.proof(digits, binding))) ?: return Deletion.Failed
+        return deletionAnswer(status, text)
+    }
+
+    /** Deleted: the hub is forgotten here, and with it the account's tasks (this phone's own stay). */
+    fun forgetDeleted(context: Context) {
+        Sync.stop()
+        LinkService.stop(context)
+        Sync.leave(context)
+        Sync.clearPrevious(context)
     }
 
     // A cloud account's "Add a device" link (`ondaero://join?v=3&u=<origin>&c=<code>&n=<name>`).

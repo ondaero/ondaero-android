@@ -107,3 +107,71 @@ private fun emailChangeError(field: String, confirming: Boolean): Int = when (fi
     "mail_failed" -> R.string.account_problem_busy
     else -> R.string.account_problem_not_reached
 }
+
+/**
+ * Deleting the Ondaero account: what goes, then a code to the account's address, then the deletion. The hub is then
+ * forgotten here with the account's tasks ([Account.forgetDeleted]); [deleted] leaves the page.
+ */
+@Composable
+fun DeleteAccountDialog(email: String?, close: () -> Unit, deleted: () -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var sent by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+
+    fun ask(work: () -> Account.Deletion) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            val answer = withContext(Dispatchers.IO) { work() }
+            busy = false
+            when (answer) {
+                Account.Deletion.Sent -> { sent = true; code = "" }
+                Account.Deletion.Deleted -> {
+                    Account.forgetDeleted(context)
+                    deleted()
+                }
+                Account.Deletion.WrongCode -> { error = R.string.account_problem_wrong_code; code = "" }
+                Account.Deletion.NoEmail -> error = R.string.account_delete_no_email
+                Account.Deletion.TooMany -> error = R.string.account_email_too_many
+                Account.Deletion.Busy -> error = R.string.account_problem_busy
+                Account.Deletion.Failed -> error = R.string.account_problem_not_reached
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) close() },
+        confirmButton = {
+            if (!sent) {
+                TextButton(enabled = !busy, onClick = { ask { Account.deletionCode(context) } }) {
+                    Text(stringResource(if (busy) R.string.ob_checking else R.string.account_delete_send), color = palette.danger)
+                }
+            } else {
+                TextButton(enabled = !busy && Onboarding.accountCodeReady(code), onClick = { ask { Account.delete(context, code) } }) {
+                    Text(stringResource(if (busy) R.string.ob_checking else R.string.account_delete_confirm), color = palette.danger)
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.account_delete)) },
+        text = {
+            Column {
+                if (!sent) {
+                    Text(stringResource(R.string.account_delete_about))
+                } else {
+                    Text(stringResource(R.string.account_code_sent, email.orEmpty()))
+                    Spacer(Modifier.height(8.dp))
+                    Field(stringResource(R.string.account_code_label), code,
+                        { typed -> code = typed.filter { it.isDigit() || it == ' ' || it == '-' }.take(8); error = null },
+                        keyboard = KeyboardType.Number)
+                }
+                error?.let { Text(stringResource(it), color = palette.danger) }
+            }
+        },
+    )
+}

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,7 +35,7 @@ import kotlinx.coroutines.delay
  * with a hub that takes the `profile` op: it tells `welcome.me.email`), tasks kept on this device, and Sign out.
  */
 @Composable
-fun ProfileCard(signOut: () -> Unit) {
+fun ProfileCard(signOut: () -> Unit, deleted: () -> Unit = {}) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val me by Sync.person.collectAsStateWithLifecycle()
@@ -55,6 +56,8 @@ fun ProfileCard(signOut: () -> Unit) {
     var note by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var changingEmail by remember { mutableStateOf(false) }
     if (changingEmail) ChangeEmailDialog(account) { changingEmail = false }
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteAccountDialog(account, close = { deleting = false }) { deleting = false; deleted() }
 
     LaunchedEffect(reply) {
         val answer = reply ?: return@LaunchedEffect
@@ -117,5 +120,9 @@ fun ProfileCard(signOut: () -> Unit) {
         }
         GlassRow(stringResource(if (cloud) R.string.account_sign_out else R.string.profile_sign_out), leading = { IconTile(Icons.AutoMirrored.Rounded.Logout, palette.danger) },
             onClick = signOut)
+        if (cloud) {
+            GlassRow(stringResource(R.string.account_delete), stringResource(R.string.account_delete_short),
+                leading = { IconTile(Icons.Rounded.DeleteForever, palette.danger) }, onClick = { deleting = true })
+        }
     }
 }

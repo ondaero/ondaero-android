@@ -46,4 +46,10 @@
     <string name="account_email_confirm">Confirm</string>
     <string name="account_email_changed">Your account\'s e-mail is now %1$s.</string>
     <string name="account_email_taken">This e-mail can\'t be used for your account. Try another one.</string>
+    <string name="account_delete">Delete account</string>
+    <string name="account_delete_short">Your account and everything only in it</string>
+    <string name="account_delete_about">Your Ondaero account goes for good: your devices are signed out, and your tasks, lists and files go with it. What you shared with others stays with them, by “Deleted account”. We\'ll send a code to your e-mail to confirm.</string>
+    <string name="account_delete_send">Send code</string>
+    <string name="account_delete_confirm">Delete for good</string>
+    <string name="account_delete_no_email">This account has no e-mail to confirm with.</string>
 </resources>
