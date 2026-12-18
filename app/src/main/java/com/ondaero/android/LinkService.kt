@@ -54,6 +54,7 @@ class LinkService : Service() {
     @Volatile private var declined = false
     private var ringtone: Ringtone? = null
     private lateinit var media: MediaWatcher
+    private val unlockTasks by lazy { UnlockTasks(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -81,6 +82,13 @@ class LinkService : Service() {
         }
         Sync.start(this)
         registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        registerReceiver(unlockTasks, IntentFilter(Intent.ACTION_USER_PRESENT).apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+        })
+        scope.launch {
+            combine(Sync.tasks, Sync.person) { tasks, person -> phoneTasks(tasks, person?.id) }
+                .collect { unlockTasks.prune(it) }
+        }
         registerReceiver(phoneState, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED))
         media.start()
         scope.launch {
@@ -155,6 +163,8 @@ class LinkService : Service() {
         Sync.stop()
         media.stop()
         unregisterReceiver(battery)
+        unregisterReceiver(unlockTasks)
+        unlockTasks.clear()
         unregisterReceiver(phoneState)
         stopRing()
         scope.cancel()

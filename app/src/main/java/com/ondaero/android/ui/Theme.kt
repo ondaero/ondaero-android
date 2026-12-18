@@ -157,3 +157,46 @@ enum class Feel(val constant: Int) {
     Confirm(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY),
     Reject(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS),
 }
+
+internal val LocalTaskSurface = staticCompositionLocalOf { false }
+
+/** Task screens share the web surfaces. Leave Devices, onboarding and settings on the system theme. */
+@Composable
+internal fun PlannerTheme(enabled: Boolean, content: @Composable () -> Unit) {
+    val base = LocalPalette.current
+    val look = LocalLook.current
+    val dark = base.dark
+    val palette = remember(base, look.accent) {
+        val brand = if (dark) Color(0xFF8993FF) else Color(0xFF505ACA)
+        base.copy(
+            accent = if (look.accent == Accent.Wallpaper) brand else base.accent,
+            onAccent = if (dark && look.accent == Accent.Wallpaper) Color(0xFF101116) else Color.White,
+            ground = if (dark) Color(0xFF101116) else Color(0xFFF7F8FA),
+            glass = if (dark) Color(0xFF17181E) else Color.White,
+            rim = if (dark) Color(0xFF30313A) else Color(0xFFDFE1EA),
+            secondary = if (dark) Color(0xFFA1A3B1) else Color(0xFF616161),
+            glows = List(3) { Color.Transparent },
+        )
+    }
+    val current = if (enabled) palette else base
+    val scheme = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    CompositionLocalProvider(LocalPalette provides current, LocalTaskSurface provides enabled,
+        androidx.compose.material3.LocalContentColor provides current.text) {
+        MaterialTheme(
+            colorScheme = if (!enabled) scheme else scheme.copy(
+                primary = palette.accent, onPrimary = palette.onAccent, surface = palette.glass,
+                surfaceContainer = palette.glass, surfaceContainerHigh = palette.glass,
+                onSurface = palette.text, onSurfaceVariant = palette.secondary, outlineVariant = palette.rim,
+                secondaryContainer = palette.accent.copy(alpha = 0.16f), onSecondaryContainer = palette.accent,
+            ),
+            typography = if (!enabled) type else typography(palette).copy(
+                headlineLarge = type.headlineLarge.copy(fontSize = 26.sp, lineHeight = 32.sp),
+                headlineMedium = type.headlineMedium.copy(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp),
+                bodyLarge = type.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                labelSmall = type.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp, color = palette.secondary),
+            ),
+            content = content,
+        )
+    }
+}

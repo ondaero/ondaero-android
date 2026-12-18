@@ -95,9 +95,11 @@ object Alarms {
     }
 
     /** A task's reminder shown now, once; false when it was already shown. */
-    fun show(context: Context, id: String, title: String, text: String): Boolean {
-        if (shownLately(context, id)) return false
-        markShown(context, id)
+    fun show(context: Context, id: String, title: String, text: String, unlock: Boolean = false): Boolean {
+        if (!unlock) {
+            if (shownLately(context, id)) return false
+            markShown(context, id)
+        }
         channels(context)
         TaskPrefs.load(context)
         val channel = if (TaskPrefs.prefs.value.sound) CHANNEL else QUIET_CHANNEL
@@ -118,11 +120,12 @@ object Alarms {
             .addAction(Notification.Action.Builder(null, context.getString(R.string.pl_mark_done), done).build())
             .build()
         return runCatching {
-            context.getSystemService(NotificationManager::class.java)?.notify(id.hashCode(), notification)
+            context.getSystemService(NotificationManager::class.java)?.notify(if (unlock) "unlock" else null, id.hashCode(), notification)
         }.isSuccess
     }
 
     fun dismiss(context: Context, id: String) {
+        context.getSystemService(NotificationManager::class.java)?.cancel("unlock", id.hashCode())
         context.getSystemService(NotificationManager::class.java)?.cancel(id.hashCode())
     }
 

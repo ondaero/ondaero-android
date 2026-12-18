@@ -99,6 +99,7 @@ fun Modifier.glass(shape: Shape, tint: Color? = null): Modifier {
     val palette = LocalPalette.current
     val look = LocalLook.current
     val haze = LocalHaze.current
+    if (LocalTaskSurface.current) return clip(shape).background(tint ?: palette.glass).border(1.dp, palette.rim, shape)
     val glassTint = tint ?: palette.glass
     return this
         .clip(shape)
@@ -157,7 +158,7 @@ fun GlassCard(
     rows: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = glassShape()
+    val shape = if (LocalTaskSurface.current) RoundedCornerShape(16.dp) else glassShape()
     Column(modifier.fillMaxWidth().springPress(onClick).glass(shape)
         .padding(if (rows) Ui.rowsPadding else Ui.cardPadding), content = content)
 }
@@ -313,14 +314,15 @@ fun GlassTabBar(
     val palette = LocalPalette.current
     val look = LocalLook.current
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(if (LocalTaskSurface.current) 20.dp else 32.dp)
     BoxWithConstraints(modifier.fillMaxWidth().height(66.dp).glass(shape).padding(5.dp)) {
         val width = maxWidth / tabs.size
         val x by animateDpAsState(width * selected, Motion.spring(look, bouncy = true), label = "tab")
         Box(
             Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(width).fillMaxHeight()
-                .clip(RoundedCornerShape(27.dp))
-                .background(palette.text.copy(alpha = if (palette.dark) 0.12f else 0.07f)),
+                .clip(RoundedCornerShape(if (LocalTaskSurface.current) 15.dp else 27.dp))
+                .background(if (LocalTaskSurface.current) palette.accent.copy(alpha = 0.15f)
+                    else palette.text.copy(alpha = if (palette.dark) 0.12f else 0.07f)),
         )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             tabs.forEachIndexed { index, (icon, label) ->
@@ -346,7 +348,7 @@ fun GlassTabBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                    Text(label, color = tint, style = MaterialTheme.typography.labelSmall.copy(color = tint))
+                    Text(label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(color = tint))
                 }
             }
         }

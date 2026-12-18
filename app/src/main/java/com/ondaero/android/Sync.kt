@@ -766,12 +766,13 @@ object Sync {
         dueTime: String? = null,
         planDay: String? = null,
         remindAtMs: Long? = null,
+        tags: List<String> = emptyList(),
     ): Task {
         val now = System.currentTimeMillis() + offsetMs
         val task = Task(
             UUID.randomUUID().toString(), title.trim(), false, now, now,
             dueMs = TaskFields.moment(dueDate, dueTime)?.plus(offsetMs), listId = listId,
-            dueDate = dueDate, dueTime = dueTime, remindAtMs = remindAtMs,
+            dueDate = dueDate, dueTime = dueTime, remindAtMs = remindAtMs, tags = tags,
         )
         val onTask = planMode(task).let { it == PlanMode.Local || it == PlanMode.Shared }
         val local = if (onTask) task.copy(planDay = planDay) else task
@@ -780,11 +781,12 @@ object Sync {
         return local
     }
 
-    fun quickAddTask(title: String, selectedListId: String?, dueDate: String?, planDay: String?, remindAtMs: Long?): Task? {
+    fun quickAddTask(title: String, selectedListId: String?, dueDate: String?, planDay: String?, remindAtMs: Long?,
+        dueTime: String? = null, tags: List<String> = emptyList()): Task? {
         if (title.isBlank() || !::app.isInitialized) return null
         val destination = TeamWire.captureDestination(selectedListId, _lists.value, _spaces.value, standalone()) ?: return null
         return addTask(title, destination.ifEmpty { null }, dueDate = dueDate, planDay = planDay,
-            remindAtMs = remindAtMs?.plus(offsetMs))
+            remindAtMs = remindAtMs?.plus(offsetMs), dueTime = dueTime, tags = tags)
     }
 
     /**
@@ -837,27 +839,21 @@ object Sync {
      * A new list (`list` null) or a list renamed, here at once and at the hub when it hears (0.9.0): the phone makes
      * the id; the newer change wins. With no hub, the list lives on this phone until one is paired.
      */
-    fun putList(name: String, list: TaskList? = null): TaskList {
+    fun putList(name: String, list: TaskList? = null, spaceId: String? = null): TaskList {
         val now = System.currentTimeMillis() + offsetMs
         val next = list?.copy(name = name.trim(), updatedMs = maxOf(now, list.updatedMs + 1))
             ?: TaskList(UUID.randomUUID().toString(), name.trim(), (_lists.value.maxOfOrNull { it.position } ?: -1) + 1,
-                false, now)
+                false, now, spaceId = spaceId)
         _lists.value = (_lists.value.filter { it.id != next.id } + next).sortedBy { it.position }
         if (next.id in heldNow().lists) {
             keep()
             return next
         }
         synchronized(unsentLists) { unsentLists += next.id }
-        send(listPut(next))
+        send(TeamWire.listPut(next))
         keep()
         return next
     }
-
-    /** A list put; its columns only when they changed here (without the key the hub keeps them). */
-    private fun listPut(list: TaskList, columns: Boolean = false) = JSONObject().put("t", "list").put("op", "put").put("list",
-        JSONObject().put("id", list.id).put("name", list.name).put("position", list.position)
-            .put("updated_ms", list.updatedMs)
-            .apply { if (columns) put("columns", BoardColumns.json(list.columns)) })
 
     /** Lists whose columns were changed here and not yet put back by the hub: their puts carry the columns. */
     private val unsentColumns = LinkedHashSet<String>()
@@ -883,7 +879,7 @@ object Sync {
             unsentLists += next.id
             unsentColumns += next.id
         }
-        send(listPut(next, columns = true))
+        send(TeamWire.listPut(next, columns = true))
         keep()
     }
 
@@ -909,7 +905,7 @@ object Sync {
     private fun sendUnsentLists() {
         val pending = synchronized(unsentLists) { _lists.value.filter { it.id in unsentLists } }
         val columns = synchronized(unsentLists) { unsentColumns.toSet() }
-        pending.forEach { send(listPut(it, columns = it.id in columns)) }
+        pending.forEach { send(TeamWire.listPut(it, columns = it.id in columns)) }
         val deletions = synchronized(unsentListDeletes) { unsentListDeletes.toList() }
         deletions.forEach { (id, stamp) -> sendListDeletion(id, stamp) }
     }
@@ -1343,7 +1339,7 @@ object Sync {
     private fun taskListOf(json: JSONObject) = TaskList(
         id = json.getString("id"), name = json.optString("name"), position = json.optInt("position"),
         default = json.optBoolean("default"), updatedMs = json.optLong("updated_ms"),
-        spaceId = json.optString("space_id").ifEmpty { null },
+        spaceId = json.optString("space_id").takeUnless { it.isBlank() || json.isNull("space_id") },
         columns = BoardColumns.read(json.optJSONArray("columns")),
     )
 

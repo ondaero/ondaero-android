@@ -140,7 +140,7 @@ fun TagsRow(tags: List<String>, text: String, onText: (String) -> Unit, change: 
         Icon(Icons.Rounded.Tag, null, tint = palette.secondary)
         Spacer(Modifier.width(14.dp))
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            tags.forEach { tag ->
+            tags.filterNot(::isDeviceTag).forEach { tag ->
                 val removeTag = stringResource(R.string.pl_remove_tag, tag)
                 InputChip(true, { change(tags - tag) }, { Text("#$tag") },
                     trailingIcon = { Icon(Icons.Rounded.Close, removeTag, Modifier.size(18.dp)) },
