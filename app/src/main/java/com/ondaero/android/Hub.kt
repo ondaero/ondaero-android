@@ -109,6 +109,9 @@ object Hub {
 
     fun platform(): String = "Android ${Build.VERSION.RELEASE}"
 
+    /** The language of the app's words (it follows the phone's): the hub writes the account's e-mails in it. */
+    fun language(): String = java.util.Locale.getDefault().toLanguageTag()
+
     fun appVersion(context: Context): String =
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 

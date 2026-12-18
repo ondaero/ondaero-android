@@ -179,7 +179,7 @@ object Account {
         val mail = Onboarding.email(email) ?: return Mailed.NotReached
         return runCatching {
             client.newCall(Request.Builder().url("$origin/v1/email-code")
-                .post(JSONObject().put("email", mail).toString().toRequestBody(json)).build())
+                .post(JSONObject().put("email", mail).put("lang", Hub.language()).toString().toRequestBody(json)).build())
                 .execute().use { mailedAnswer(it.code, it.body?.string().orEmpty()) }
         }.getOrDefault(Mailed.NotReached)
     }
@@ -198,6 +198,7 @@ object Account {
             .put("platform", Hub.platform())
             .put("app_version", Hub.appVersion(context))
             .put("tz", TimeZone.getDefault().id)
+            .put("lang", Hub.language())
         if (recover) payload.put("recover", true)
         return runCatching {
             client.newCall(Request.Builder().url("$origin/v1/email-signin").post(payload.toString().toRequestBody(json)).build())

@@ -321,7 +321,7 @@ object Joining {
         for (host in hub.hosts) {
             val client = client(Trust.Pin(hub.fingerprint))
             try {
-                val body = JSONObject().put("email", mail).toString().toRequestBody(json)
+                val body = JSONObject().put("email", mail).put("lang", Hub.language()).toString().toRequestBody(json)
                 client.newCall(Request.Builder().url("${address(host, hub.port)}/v1/email-code").post(body).build())
                     .execute().use { response ->
                         return when {
