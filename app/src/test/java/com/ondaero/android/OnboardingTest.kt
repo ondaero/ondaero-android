@@ -117,9 +117,10 @@ class OnboardingTest {
         assertEquals(Stage.Welcome, Onboarding.back(Stage.SelfHost))
     }
 
-    @Test fun theAccountCardWaitsForTheCloud() {
-        assertFalse(Onboarding.CLOUD_READY)
-        assertEquals(Stage.Cloud, Onboarding.cloudCard())
+    @Test fun theAccountCardSignsInToTheCloud() {
+        assertTrue(Onboarding.CLOUD_READY)
+        assertTrue(Onboarding.cloudCard() is Stage.AccountEmail)
+        assertEquals(Stage.Cloud, Onboarding.cloudCard(ready = false))
         assertEquals("hub.ondaero.com", Onboarding.CLOUD_HUB)
         assertEquals(443, Onboarding.CLOUD_PORT)
     }

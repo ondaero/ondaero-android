@@ -17,7 +17,7 @@ class AccountTest {
     @Test fun theAccountCardSignsInOnlyOnceTheCloudIsReady() {
         assertEquals(Stage.Cloud, Onboarding.cloudCard(ready = false))
         assertEquals(Stage.AccountEmail(), Onboarding.cloudCard(ready = true))
-        assertEquals(Stage.Cloud, Onboarding.cloudCard())
+        assertEquals(Stage.AccountEmail(), Onboarding.cloudCard())
     }
 
     @Test fun backFromTheAccountSteps() {

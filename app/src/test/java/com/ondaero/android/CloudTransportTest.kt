@@ -84,7 +84,7 @@ class CloudTransportTest {
         assertFalse(Cloud.ready(flag = false, debug = true, override = " "))
         assertTrue(Cloud.ready(flag = false, debug = true, override = "http://10.0.2.2:8080"))
         assertTrue(Cloud.ready(flag = true, debug = false, override = null))
-        assertFalse("shipped closed", BuildConfig.CLOUD_READY)
+        assertTrue("shipped open", BuildConfig.CLOUD_READY)
         assertEquals("https://hub.ondaero.com", Onboarding.CLOUD_ORIGIN)
     }
 }
