@@ -36,4 +36,9 @@
     <string name="account_sign_out">Вийти на цьому пристрої</string>
     <string name="account_sign_out_confirm">Вийти з акаунта Ondaero на цьому пристрої? Завдання залишаться в акаунті та на інших пристроях, а тут перестануть синхронізуватися. Щоб знову синхронізувати їх, увійдіть через e-mail.</string>
     <string name="account_add_device">Щоб додати пристрій, увійдіть на ньому через e-mail акаунта або відскануйте ним код нижче й дозвольте вхід тут.</string>
+    <string name="account_email_change">Змінити e-mail</string>
+    <string name="account_email_new">Новий e-mail</string>
+    <string name="account_email_confirm">Підтвердити</string>
+    <string name="account_email_changed">Тепер e-mail акаунта — %1$s.</string>
+    <string name="account_email_taken">Цей e-mail не можна використати для акаунта. Спробуйте інший.</string>
 </resources>

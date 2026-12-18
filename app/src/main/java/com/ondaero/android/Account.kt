@@ -221,6 +221,59 @@ object Account {
         Hub.keepCloud(context, origin, answer.hubName, answer.token, answer.role, Onboarding.email(email) ?: email)
     }
 
+    // The signed-in account: its e-mail, and deleting it (hub docs/api.md, "Changing the e-mail", "Deleting the account").
+
+    /** What a change of the account's e-mail came to (`PATCH /api/v1/me`). */
+    sealed interface EmailChange {
+        /** A code went to the new address (the same answer whether someone has it or not). */
+        data object Pending : EmailChange
+        /** The account's e-mail is now [email] (or it was the same address already). */
+        data class Changed(val email: String) : EmailChange
+        /** Refused: [field] is `email`, `email_code`, `mail_rate_limit`, `mail_failed`, or empty (network, other). */
+        data class Failed(val field: String) : EmailChange
+    }
+
+    fun emailChangeAnswer(status: Int, text: String): EmailChange {
+        val answer = runCatching { JSONObject(text) }.getOrNull()
+        if (status == 200 && answer != null) {
+            if (answer.optString("pending") == "email") return EmailChange.Pending
+            val email = answer.optJSONObject("user")?.optString("email").orEmpty()
+            return if (email.isNotEmpty()) EmailChange.Changed(email) else EmailChange.Failed("")
+        }
+        return EmailChange.Failed(answer?.optJSONObject("error")?.optString("field").orEmpty())
+    }
+
+    /** A request of this phone to its cloud hub, with its token: (status, body), or null when not reached. */
+    private fun call(context: Context, method: String, path: String, payload: JSONObject): Pair<Int, String>? {
+        if (!Hub.isCloud(context)) return null
+        val origin = Hub.addresses(context).firstOrNull() ?: return null
+        val client = Hub.http(context, OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)) ?: return null
+        return runCatching {
+            client.newCall(Request.Builder().url(origin + path).method(method, payload.toString().toRequestBody(json))
+                .header("Authorization", "Bearer ${Hub.deviceToken(context)}").build())
+                .execute().use { it.code to it.body?.string().orEmpty() }
+        }.getOrNull()
+    }
+
+    /** Asks to change the account's e-mail to [email]: a code goes there. */
+    fun changeEmail(context: Context, email: String): EmailChange {
+        val mail = Onboarding.email(email) ?: return EmailChange.Failed("email")
+        val (status, text) = call(context, "PATCH", "/api/v1/me", JSONObject().put("email", mail)) ?: return EmailChange.Failed("")
+        return emailChangeAnswer(status, text).also { if (it is EmailChange.Changed) keepEmail(context, it.email) }
+    }
+
+    /** Confirms the new e-mail with the code mailed to it (sent as typed). */
+    fun confirmEmail(context: Context, code: String): EmailChange {
+        val (status, text) = call(context, "PATCH", "/api/v1/me", JSONObject().put("email_code", code.trim()))
+            ?: return EmailChange.Failed("")
+        return emailChangeAnswer(status, text).also { if (it is EmailChange.Changed) keepEmail(context, it.email) }
+    }
+
+    private fun keepEmail(context: Context, email: String) {
+        Hub.prefs(context).edit().putString("account_email", email).apply()
+    }
+
     // A cloud account's "Add a device" link (`ondaero://join?v=3&u=<origin>&c=<code>&n=<name>`).
 
     /** Joins the account of [ticket] (a cloud link): the code's proof, then a yes on the inviting device. Blocking. */

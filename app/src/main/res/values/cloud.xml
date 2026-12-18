@@ -40,4 +40,10 @@
     <string name="account_sign_out">Sign out of this device</string>
     <string name="account_sign_out_confirm">Sign out of your Ondaero account on this device? Your tasks stay in the account and on your other devices; the ones here stop syncing. Sign in again with your e-mail to sync them.</string>
     <string name="account_add_device">To add a device, sign in on it with your account\'s e-mail, or scan the code below from it, and allow it here.</string>
+    <!-- An account's e-mail and deleting the account -->
+    <string name="account_email_change">Change e-mail</string>
+    <string name="account_email_new">New e-mail</string>
+    <string name="account_email_confirm">Confirm</string>
+    <string name="account_email_changed">Your account\'s e-mail is now %1$s.</string>
+    <string name="account_email_taken">This e-mail can\'t be used for your account. Try another one.</string>
 </resources>

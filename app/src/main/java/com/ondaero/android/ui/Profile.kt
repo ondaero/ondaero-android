@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,8 @@ fun ProfileCard(signOut: () -> Unit) {
     var email by remember(person?.id, person?.email) { mutableStateOf(person?.email.orEmpty()) }
     var pending by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    var changingEmail by remember { mutableStateOf(false) }
+    if (changingEmail) ChangeEmailDialog(account) { changingEmail = false }
 
     LaunchedEffect(reply) {
         val answer = reply ?: return@LaunchedEffect
@@ -73,6 +76,7 @@ fun ProfileCard(signOut: () -> Unit) {
         CardBlock {
             if (cloud) {
                 Text(stringResource(R.string.account_signed_in_as, account.orEmpty()), style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = { changingEmail = true }) { Text(stringResource(R.string.account_email_change)) }
             } else {
                 Text(stringResource(R.string.profile_signed_in, Hub.name(context), person?.name ?: Hub.deviceName(context)),
                     style = MaterialTheme.typography.bodyLarge)

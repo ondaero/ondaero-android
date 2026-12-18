@@ -128,6 +128,20 @@ class AccountTest {
         assertNull(Onboarding.parseLink("ondaero://join?v=2&c=ABCDEFGHJKLM&a=hub.test")!!.cloud)
     }
 
+    @Test fun changingTheEmailIsTwoSteps() {
+        val me = """"user":{"id":"p1","name":"Ann","email":"ann@example.com"},"scopes":["tasks:read","tasks:write"],
+            "spaces":[],"today":"2026-12-18""""
+        assertEquals(Account.EmailChange.Pending, Account.emailChangeAnswer(200, """{$me,"pending":"email"}"""))
+        assertEquals(Account.EmailChange.Changed("ann@example.com"), Account.emailChangeAnswer(200, "{$me}"))
+        fun invalid(field: String) = """{"error":{"code":"invalid","message":"m","field":"$field"}}"""
+        assertEquals(Account.EmailChange.Failed("email"), Account.emailChangeAnswer(422, invalid("email")))
+        assertEquals(Account.EmailChange.Failed("email_code"), Account.emailChangeAnswer(422, invalid("email_code")))
+        assertEquals(Account.EmailChange.Failed("mail_rate_limit"), Account.emailChangeAnswer(422, invalid("mail_rate_limit")))
+        assertEquals(Account.EmailChange.Failed("mail_failed"), Account.emailChangeAnswer(422, invalid("mail_failed")))
+        assertEquals(Account.EmailChange.Failed(""), Account.emailChangeAnswer(401, "unauthorized"))
+        assertEquals(Account.EmailChange.Failed(""), Account.emailChangeAnswer(200, "{}"))
+    }
+
     @Test fun recoveryOpensADayAfterTheFirstWait() {
         assertFalse(Account.recoverable(1_000, 0))
         assertFalse(Account.recoverable(1_000, 2_000))
