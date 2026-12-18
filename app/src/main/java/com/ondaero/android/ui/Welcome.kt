@@ -82,6 +82,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.ondaero.android.Account
+import com.ondaero.android.BuildConfig
+import com.ondaero.android.Cloud
 import com.ondaero.android.CloudSettings
 import com.ondaero.android.Hub
 import com.ondaero.android.HubEndpoint
@@ -739,11 +741,13 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
             val hub = known()
             when {
                 hub == null -> problem = Account.Problem.NotReached
-                !hub.cloud -> problem = Account.Problem.NotCloud
+                // Not a cloud hub, or one naming another address than the one reached: no code is asked of it.
+                !hub.cloud || Cloud.binding(origin, hub.url, BuildConfig.DEBUG) == null -> problem = Account.Problem.NotCloud
                 else -> when (withContext(Dispatchers.IO) { Account.emailCode(context, origin, mail) }) {
                     Account.Mailed.Sent -> { code = ""; sent(mail) }
                     Account.Mailed.TooMany -> note = R.string.account_email_too_many
                     Account.Mailed.Busy -> problem = Account.Problem.Busy
+                    Account.Mailed.SignupClosed -> problem = Account.Problem.SignupClosed
                     Account.Mailed.NotReached -> problem = Account.Problem.NotReached
                 }
             }
@@ -807,11 +811,6 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
                 Field(stringResource(R.string.account_code_label), code,
                     { typed -> code = typed.filter { it.isDigit() || it == ' ' || it == '-' }.take(8); problem = null },
                     keyboard = KeyboardType.Number)
-                // Sign-up closed: an address with no account gets no code (the hub says the same for any address).
-                if (info?.signup == false) {
-                    Text(stringResource(R.string.account_signup_soon), style = MaterialTheme.typography.bodySmall,
-                        color = palette.secondary, modifier = Modifier.padding(start = 4.dp))
-                }
             }
             note?.let { InlineError(stringResource(it)) }
             problem?.let { InlineError(accountProblemText(it)) }

@@ -2,7 +2,6 @@
 package com.ondaero.android
 
 import android.content.Context
-import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,6 +20,28 @@ object Account {
     private val json = "application/json".toMediaType()
 
     enum class Problem { WrongCode, TooManyTries, SignupClosed, Disabled, TooManyDevices, NotReached, NotCloud, Busy, OtherHub }
+
+    /** The `code` of a cloud hub's error (`{"error": {"code", "message"}}`); empty for a plain-text one. */
+    fun errorCode(text: String): String =
+        runCatching { JSONObject(text).optJSONObject("error")?.optString("code") }.getOrNull().orEmpty()
+
+    /** A cloud hub's error code as what to tell; [status] decides when there is none (plain text). */
+    private fun problemOf(status: Int, text: String): Problem = when (errorCode(text)) {
+        "signup_closed" -> Problem.SignupClosed
+        "wrong_code" -> Problem.WrongCode
+        "account_disabled" -> Problem.Disabled
+        "device_limit" -> Problem.TooManyDevices
+        "rate_limited" -> Problem.TooManyTries
+        "mail_busy" -> Problem.Busy
+        else -> when (status) {
+            403 -> Problem.WrongCode
+            409 -> Problem.TooManyDevices
+            429 -> Problem.TooManyTries
+            503 -> Problem.Busy
+            404 -> Problem.NotCloud
+            else -> Problem.NotReached
+        }
+    }
 
     /** What a cloud hub says of itself (`/v1/info`). */
     data class Info(val name: String, val cloud: Boolean, val signup: Boolean, val url: String?)
@@ -68,10 +89,7 @@ object Account {
         )
     }
 
-    /**
-     * `POST /v1/email-signin`'s answer. The hub's errors are plain text: 403 is a wrong or expired code unless it says
-     * sign-up is closed or the account is disabled.
-     */
+    /** `POST /v1/email-signin`'s answer; errors by their `code` (hub docs/api.md, "A cloud hub's account requests"). */
     fun signInAnswer(status: Int, text: String): Answer = when (status) {
         200 -> {
             val answer = body(text)
@@ -84,18 +102,7 @@ object Account {
                 else -> Answer.Failed(Problem.NotReached)
             }
         }
-        403 -> {
-            val said = text.lowercase(Locale.ROOT)
-            Answer.Failed(when {
-                "sign-up" in said || "signup" in said -> Problem.SignupClosed
-                "disabled" in said -> Problem.Disabled
-                else -> Problem.WrongCode
-            })
-        }
-        429 -> Answer.Failed(Problem.TooManyTries)
-        409 -> Answer.Failed(Problem.TooManyDevices)
-        404 -> Answer.Failed(Problem.NotCloud)
-        else -> Answer.Failed(Problem.NotReached)
+        else -> Answer.Failed(problemOf(status, text))
     }
 
     /** `GET /v1/joins/<id>`'s answer while a new device of the account waits. */
@@ -112,14 +119,20 @@ object Account {
         else -> Answer.Pending
     }
 
-    enum class Mailed { Sent, TooMany, Busy, NotReached }
+    enum class Mailed { Sent, TooMany, Busy, SignupClosed, NotReached }
 
-    /** `POST /v1/email-code`: the same 202 for any address; 429 for a client asking too often, 503 while the hub is at its hourly most. */
-    fun mailedAnswer(status: Int): Mailed = when {
+    /**
+     * `POST /v1/email-code`: 202 whether a code went or not; 403 `signup_closed` for an address with no account while
+     * sign-up is closed, 429 `rate_limited` for a client asking too often, 503 `mail_busy` at the hub's hourly most.
+     */
+    fun mailedAnswer(status: Int, text: String = ""): Mailed = when {
         status in 200..299 -> Mailed.Sent
-        status == 429 -> Mailed.TooMany
-        status == 503 -> Mailed.Busy
-        else -> Mailed.NotReached
+        else -> when (problemOf(status, text)) {
+            Problem.SignupClosed -> Mailed.SignupClosed
+            Problem.TooManyTries -> Mailed.TooMany
+            Problem.Busy -> Mailed.Busy
+            else -> Mailed.NotReached
+        }
     }
 
     /** The e-mailed code: six digits, however typed ("123 456", "123-456"). */
@@ -167,7 +180,7 @@ object Account {
         return runCatching {
             client.newCall(Request.Builder().url("$origin/v1/email-code")
                 .post(JSONObject().put("email", mail).toString().toRequestBody(json)).build())
-                .execute().use { mailedAnswer(it.code) }
+                .execute().use { mailedAnswer(it.code, it.body?.string().orEmpty()) }
         }.getOrDefault(Mailed.NotReached)
     }
 
@@ -176,9 +189,10 @@ object Account {
         val client = client(context, origin) ?: return Answer.Failed(Problem.NotReached)
         val mail = Onboarding.email(email) ?: return Answer.Failed(Problem.WrongCode)
         val digits = code(code) ?: return Answer.Failed(Problem.WrongCode)
+        val binding = Cloud.binding(origin, info.url, BuildConfig.DEBUG) ?: return Answer.Failed(Problem.NotCloud)
         val payload = JSONObject()
             .put("email", mail)
-            .put("proof", Joining.proof(digits, Cloud.binding(origin, info.url, BuildConfig.DEBUG)))
+            .put("proof", Joining.proof(digits, binding))
             .put("name", Hub.deviceName(context))
             .put("kind", "phone")
             .put("platform", Hub.platform())

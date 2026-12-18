@@ -66,14 +66,16 @@ class CloudTransportTest {
         assertEquals(Cloud.Transport.Plain, Cloud.transport(HubRecord.Cloud("http://10.0.0.5:8080"), true, true))
     }
 
-    @Test fun theCodeIsBoundToTheOriginConnectedTo() {
+    @Test fun theCodeIsBoundToTheHubsOwnUrlOnlyWhereItWasReached() {
         assertEquals("https://hub.ondaero.com", Cloud.binding("https://hub.ondaero.com", "https://hub.ondaero.com", false))
-        // A hub naming another address does not move the binding (a phishing hub relaying a code).
-        assertEquals("https://evil.example", Cloud.binding("https://evil.example", "https://hub.ondaero.com", true))
-        // Only a debug build over plain http takes the hub's own https address.
-        assertEquals("https://hub.test", Cloud.binding("http://10.0.2.2:8080", "https://hub.test/", true))
-        assertEquals("http://10.0.2.2:8080", Cloud.binding("http://10.0.2.2:8080", "https://hub.test", false))
-        assertEquals("http://10.0.2.2:8080", Cloud.binding("http://10.0.2.2:8080", null, true))
+        // A release build: a hub naming another address than the one reached gets no proof (a phishing hub relaying).
+        assertNull(Cloud.binding("https://evil.example", "https://hub.ondaero.com", false))
+        assertNull(Cloud.binding("https://hub.ondaero.com", null, false))
+        assertNull(Cloud.binding("https://hub.ondaero.com", "", false))
+        // A debug build reaching a test hub over plain http (or a tunnel) takes the hub's own https address.
+        assertEquals("https://hub.test", Cloud.binding("http://10.0.2.2:8080", "https://hub.test", true))
+        assertNull(Cloud.binding("http://10.0.2.2:8080", "https://hub.test", false))
+        assertNull(Cloud.binding("http://10.0.2.2:8080", null, true))
     }
 
     @Test fun theCloudIsReadyByTheFlagOrADebugUrl() {

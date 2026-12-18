@@ -139,7 +139,7 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
     val ownSpaces = spaces.filter { it.role == "owner" }
     var inviting by remember { mutableStateOf(false) }
     // An Ondaero account: no hub to own or address to change; a new device signs in with the account's e-mail.
-    val cloud = remember { Hub.isCloud(context) }
+    val cloud = Hub.isCloud(context) || capabilities?.account == true
 
     Page(stringResource(R.string.devices_title), state, padding, back = back) {
         item(key = "profile-title") { SectionTitle(stringResource(R.string.profile_title)) }
@@ -379,7 +379,8 @@ fun JoinPrompt() {
                     style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 40.sp),
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 // On a cloud hub the device is always the account's own: nobody to choose.
-                if (request.people.isNotEmpty() && !Hub.isCloud(context)) {
+                val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+                if (request.people.isNotEmpty() && !Hub.isCloud(context) && capabilities?.account != true) {
                     Spacer(Modifier.height(16.dp))
                     Text(stringResource(R.string.join_whose), color = palette.secondary)
                     val label = when (owner) {

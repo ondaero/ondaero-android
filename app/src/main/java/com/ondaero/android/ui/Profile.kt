@@ -45,7 +45,7 @@ fun ProfileCard(signOut: () -> Unit) {
     val kept = keptHere + waiting
     val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
     // An Ondaero account: its e-mail is the sign-in; changing it takes a code to the new address (not here yet).
-    val cloud = remember { Hub.isCloud(context) }
+    val cloud = Hub.isCloud(context) || capabilities?.account == true
     val account = me?.email ?: Hub.accountEmail(context)
     val person = me
     var name by remember(person?.id, person?.name) { mutableStateOf(person?.name.orEmpty()) }

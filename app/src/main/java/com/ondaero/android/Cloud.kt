@@ -93,13 +93,14 @@ object Cloud {
     }
 
     /**
-     * What the e-mailed code's proof is bound to: the origin the app connected to, so a code a phishing hub relays is
-     * useless at the real one. A hub for testing over plain http still knows itself by its https address
-     * (`/v1/info` `url`): only a debug build, only over plain http, uses that instead.
+     * What the e-mailed code's proof is bound to: `/v1/info`'s `url`, as the hub gives it (its public address in one
+     * spelling: hub docs/api.md, "The proof"). Only when it is the origin the app connected to, so a hub that names
+     * another (a phishing hub relaying a code to the real one) gets no proof: null. A debug build also takes it when
+     * they differ (a hub for testing, reached over plain http or a tunnel, still knows itself by its https address).
      */
-    fun binding(origin: String, infoUrl: String?, debug: Boolean): String {
-        val said = infoUrl?.trim()?.trimEnd('/').orEmpty()
-        return if (debug && origin.startsWith("http://") && said.startsWith("https://")) said else origin
+    fun binding(origin: String, infoUrl: String?, debug: Boolean): String? {
+        val said = infoUrl?.ifEmpty { null } ?: return null
+        return if (said == origin || (debug && said.startsWith("https://"))) said else null
     }
 
     /** Whether the "Ondaero account" card signs in: the build says the cloud is open, or a debug build has its own URL. */

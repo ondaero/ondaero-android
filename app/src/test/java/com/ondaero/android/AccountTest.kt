@@ -64,14 +64,16 @@ class AccountTest {
         assertEquals(Account.Answer.Waiting("j1", "042137", 300, 1766102400000), answer)
     }
 
-    @Test fun signInRefusalsAreTold() {
-        assertEquals(Account.Answer.Failed(Account.Problem.WrongCode), Account.signInAnswer(403, "wrong or expired code"))
-        assertEquals(Account.Answer.Failed(Account.Problem.SignupClosed), Account.signInAnswer(403, "sign-up is closed"))
-        assertEquals(Account.Answer.Failed(Account.Problem.Disabled), Account.signInAnswer(403, "this account is disabled"))
-        assertEquals(Account.Answer.Failed(Account.Problem.TooManyTries),
-            Account.signInAnswer(429, "too many wrong codes, wait a few minutes"))
-        assertEquals(Account.Answer.Failed(Account.Problem.TooManyDevices),
-            Account.signInAnswer(409, "this account has as many devices as it may: remove one in Settings, Devices"))
+    private fun error(code: String) = """{"error":{"code":"$code","message":"text for people"}}"""
+
+    @Test fun signInRefusalsAreToldByTheirCode() {
+        assertEquals(Account.Answer.Failed(Account.Problem.WrongCode), Account.signInAnswer(403, error("wrong_code")))
+        assertEquals(Account.Answer.Failed(Account.Problem.SignupClosed), Account.signInAnswer(403, error("signup_closed")))
+        assertEquals(Account.Answer.Failed(Account.Problem.Disabled), Account.signInAnswer(403, error("account_disabled")))
+        assertEquals(Account.Answer.Failed(Account.Problem.TooManyTries), Account.signInAnswer(429, error("rate_limited")))
+        assertEquals(Account.Answer.Failed(Account.Problem.TooManyDevices), Account.signInAnswer(409, error("device_limit")))
+        // Plain text (404, 400, a proxy's page): by the status.
+        assertEquals(Account.Answer.Failed(Account.Problem.WrongCode), Account.signInAnswer(403, "Forbidden"))
         assertEquals(Account.Answer.Failed(Account.Problem.NotCloud), Account.signInAnswer(404, "404: Not Found"))
         assertEquals(Account.Answer.Failed(Account.Problem.NotReached), Account.signInAnswer(502, "Bad Gateway"))
         assertEquals(Account.Answer.Failed(Account.Problem.NotReached), Account.signInAnswer(200, "not json"))
@@ -88,10 +90,18 @@ class AccountTest {
     }
 
     @Test fun askingForACode() {
-        assertEquals(Account.Mailed.Sent, Account.mailedAnswer(202))
-        assertEquals(Account.Mailed.TooMany, Account.mailedAnswer(429))
-        assertEquals(Account.Mailed.Busy, Account.mailedAnswer(503))
-        assertEquals(Account.Mailed.NotReached, Account.mailedAnswer(500))
+        assertEquals(Account.Mailed.Sent, Account.mailedAnswer(202, """{"status":"accepted"}"""))
+        assertEquals(Account.Mailed.SignupClosed, Account.mailedAnswer(403, error("signup_closed")))
+        assertEquals(Account.Mailed.TooMany, Account.mailedAnswer(429, error("rate_limited")))
+        assertEquals(Account.Mailed.Busy, Account.mailedAnswer(503, error("mail_busy")))
+        assertEquals(Account.Mailed.NotReached, Account.mailedAnswer(500, "Internal Server Error"))
+        assertEquals(Account.Mailed.NotReached, Account.mailedAnswer(400, "body"))
+    }
+
+    @Test fun aCloudHubSaysSoInItsWelcome() {
+        assertTrue(TeamCapabilities.of(JSONObject("""{"team":true,"account":true,"person_invites":false,"mcp":false}""")).account)
+        assertFalse(TeamCapabilities.of(JSONObject("""{"team":true,"person_invites":true}""")).account)
+        assertTrue(TeamCapabilities.of(TeamCapabilities(account = true).json()).account)
     }
 
     @Test fun recoveryOpensADayAfterTheFirstWait() {

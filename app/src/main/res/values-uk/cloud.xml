@@ -11,7 +11,6 @@
     <string name="account_code_label">6-значний код</string>
     <string name="account_code_again">Надіслати новий код</string>
     <string name="account_sign_in">Увійти</string>
-    <string name="account_signup_soon">Нові акаунти: реєстрація незабаром відкриється. Якщо акаунт у вас уже є, код уже в дорозі.</string>
     <string name="account_email_too_many">Забагато запитів коду. Зачекайте годину й спробуйте знову.</string>
     <string name="account_wait_title">Дозвольте вхід на іншому пристрої</string>
     <string name="account_wait_hint">Відкрийте Ondaero на одному зі своїх пристроїв і натисніть «Дозволити». Перевірте, що там те саме число:</string>

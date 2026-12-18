@@ -321,7 +321,8 @@ object Sync {
         worker.execute {
             if (socket !== webSocket) return@execute
             socket = null
-            if (code == 401 || code == 4001) {
+            // 4001 removed; 4003 an account disabled or deleted (a cloud hub): its token is gone either way.
+            if (code == 401 || code == 4001 || code == 4003) {
                 // The hub no longer knows this phone: it was removed there. It does not come back by itself; the phone
                 // goes on alone with what it has, and may join that hub again.
                 Hub.prefs(app).edit().remove("device_token").apply()

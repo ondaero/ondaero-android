@@ -13,7 +13,6 @@
     <string name="account_code_label">6-digit code</string>
     <string name="account_code_again">Send a new code</string>
     <string name="account_sign_in">Sign in</string>
-    <string name="account_signup_soon">New accounts: registration opens soon. If you already have an account, your code is on its way.</string>
     <string name="account_email_too_many">Too many codes asked for. Wait an hour, then try again.</string>
     <string name="account_wait_title">Allow this phone on another device</string>
     <string name="account_wait_hint">Open Ondaero on one of your devices and tap Allow. Check that it shows this number:</string>
