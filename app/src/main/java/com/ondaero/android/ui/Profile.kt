@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +35,7 @@ import kotlinx.coroutines.delay
  * with a hub that takes the `profile` op: it tells `welcome.me.email`), tasks kept on this device, and Sign out.
  */
 @Composable
-fun ProfileCard(signOut: () -> Unit) {
+fun ProfileCard(signOut: () -> Unit, deleted: () -> Unit = {}) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val me by Sync.person.collectAsStateWithLifecycle()
@@ -44,11 +46,18 @@ fun ProfileCard(signOut: () -> Unit) {
     val waiting by Sync.localAsk.collectAsStateWithLifecycle()
     val kept = keptHere + waiting
     val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+    // An Ondaero account: its e-mail is the sign-in; changing it takes a code to the new address (not here yet).
+    val cloud = Hub.isCloud(context) || capabilities?.account == true
+    val account = me?.email ?: Hub.accountEmail(context)
     val person = me
     var name by remember(person?.id, person?.name) { mutableStateOf(person?.name.orEmpty()) }
     var email by remember(person?.id, person?.email) { mutableStateOf(person?.email.orEmpty()) }
     var pending by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    var changingEmail by remember { mutableStateOf(false) }
+    if (changingEmail) ChangeEmailDialog(account) { changingEmail = false }
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteAccountDialog(account, close = { deleting = false }) { deleting = false; deleted() }
 
     LaunchedEffect(reply) {
         val answer = reply ?: return@LaunchedEffect
@@ -68,16 +77,23 @@ fun ProfileCard(signOut: () -> Unit) {
 
     GlassCard(rows = true) {
         CardBlock {
-            Text(stringResource(R.string.profile_signed_in, Hub.name(context), person?.name ?: Hub.deviceName(context)),
-                style = MaterialTheme.typography.bodyLarge)
+            if (cloud) {
+                Text(stringResource(R.string.account_signed_in_as, account.orEmpty()), style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = { changingEmail = true }) { Text(stringResource(R.string.account_email_change)) }
+            } else {
+                Text(stringResource(R.string.profile_signed_in, Hub.name(context), person?.name ?: Hub.deviceName(context)),
+                    style = MaterialTheme.typography.bodyLarge)
+            }
             when {
                 person == null -> Unit
                 !person.profile && capabilities?.profile != true -> Text(stringResource(R.string.profile_older_hub), color = palette.secondary,
                     style = MaterialTheme.typography.bodySmall)
                 else -> {
                     Field(stringResource(R.string.ob_your_name), name, { name = it; note = null })
-                    Field(stringResource(R.string.ob_email_optional), email, { email = it; note = null }, keyboard = KeyboardType.Email)
-                    val changed = name.trim() != person.name || email.trim().lowercase() != person.email.orEmpty()
+                    if (!cloud) {
+                        Field(stringResource(R.string.ob_email_optional), email, { email = it; note = null }, keyboard = KeyboardType.Email)
+                    }
+                    val changed = name.trim() != person.name || (!cloud && email.trim().lowercase() != person.email.orEmpty())
                     val valid = Onboarding.name(name) != null && Onboarding.optionalEmailOk(email)
                     if (status != Sync.Status.Online) {
                         Text(stringResource(R.string.profile_offline), color = palette.secondary, style = MaterialTheme.typography.bodySmall)
@@ -89,7 +105,7 @@ fun ProfileCard(signOut: () -> Unit) {
                             if (pending != null) return@GlassButton
                             if (!valid) { note = R.string.profile_invalid to true; return@GlassButton }
                             val newName = Onboarding.name(name)?.takeIf { it != person.name }
-                            val newEmail = (Onboarding.email(email) ?: "").takeIf { it != person.email.orEmpty() }
+                            val newEmail = (Onboarding.email(email) ?: "").takeIf { !cloud && it != person.email.orEmpty() }
                             pending = Sync.profile(newName, newEmail)
                             if (pending == null) note = R.string.profile_offline to true
                         }
@@ -102,7 +118,11 @@ fun ProfileCard(signOut: () -> Unit) {
             GlassRow(pluralStringResource(R.plurals.profile_local_kept, kept, kept), stringResource(R.string.profile_move_now),
                 leading = { IconTile(Icons.Rounded.CloudUpload, palette.accent) }, onClick = { Sync.moveLocal() })
         }
-        GlassRow(stringResource(R.string.profile_sign_out), leading = { IconTile(Icons.AutoMirrored.Rounded.Logout, palette.danger) },
+        GlassRow(stringResource(if (cloud) R.string.account_sign_out else R.string.profile_sign_out), leading = { IconTile(Icons.AutoMirrored.Rounded.Logout, palette.danger) },
             onClick = signOut)
+        if (cloud) {
+            GlassRow(stringResource(R.string.account_delete), stringResource(R.string.account_delete_short),
+                leading = { IconTile(Icons.Rounded.DeleteForever, palette.danger) }, onClick = { deleting = true })
+        }
     }
 }

@@ -18,19 +18,17 @@ object Onboarding {
     /** Ondaero's own hub (the "Ondaero account" card): a public address with a normal, system-trusted certificate. */
     const val CLOUD_HUB = "hub.ondaero.com"
     const val CLOUD_PORT = 443
+    const val CLOUD_ORIGIN = "https://$CLOUD_HUB"
 
     /**
-     * Whether the cloud is open. Until then the "Ondaero account" card has the "Soon" badge and leads to [Stage.Cloud].
-     *
-     * TODO(cloud): when true, the card should go straight to e-mail sign-in ([Stage.Email]) against [CLOUD_HUB] with
-     * no hub step (no discovery, address or fingerprint). That needs the cloud's certificate validated by the system's
-     * roots instead of pinned: today [Joining] and sync pin the certificate first seen, so [Trust] and the saved hub
-     * need a "system-trusted" mode first, and Back from that e-mail step must lead to Welcome, not to signing in.
+     * Whether the cloud is open (the build's flag; shipped false). Until then the "Ondaero account" card has the
+     * "Soon" badge and leads to [Stage.Cloud]; a debug build with its own cloud URL signs in anyway
+     * ([CloudSettings.ready]).
      */
-    const val CLOUD_READY = false
+    val CLOUD_READY: Boolean = BuildConfig.CLOUD_READY
 
-    /** Where Welcome's "Ondaero account" card leads. TODO(cloud): the e-mail sign-in once [CLOUD_READY], see there. */
-    fun cloudCard(): Stage = Stage.Cloud
+    /** Where Welcome's "Ondaero account" card leads: the e-mail sign-in once the cloud is [ready], else "soon". */
+    fun cloudCard(ready: Boolean = CLOUD_READY): Stage = if (ready) Stage.AccountEmail() else Stage.Cloud
 
     /** A hub to set up or sign in to: found on this network, typed, or from a link. */
     data class Target(
@@ -41,8 +39,10 @@ object Onboarding {
         val fingerprint: String?,
         val setup: Boolean,
         val emailSignin: Boolean,
+        /** A cloud account's origin (from its "Add a device" link). */
+        val cloud: String? = null,
     ) {
-        fun ticket(code: String) = Joining.Ticket(code, fingerprint, hosts, port, name)
+        fun ticket(code: String) = Joining.Ticket(code, fingerprint, hosts, port, name, cloud)
     }
 
     fun target(found: Joining.Found) =
@@ -82,11 +82,22 @@ object Onboarding {
         data class Code(val hub: Target, val invited: Boolean = false) : Stage
         /** Sign-in by e-mail: the address first, then the code mailed to it. */
         data class Email(val hub: Target, val sentTo: String? = null) : Stage
+        /**
+         * The Ondaero account: the e-mail ([typed] as it was left), then the six digits mailed to it ([sentTo]).
+         * [recover]: a new device of the account that nobody allowed signs in with a fresh code, a day after it asked.
+         */
+        data class AccountEmail(val sentTo: String? = null, val recover: Boolean = false, val typed: String = "") : Stage
+        /** A new device of the account waits for "Allow" on one of its devices; [ended] once refused or out of time. */
+        data class AccountWait(
+            val email: String, val check: String, val joinId: String, val recoverAfterMs: Long, val ended: WaitEnd? = null,
+        ) : Stage
         /** Joined: what to do with the tasks made here before. */
         data class Done(val hubName: String, val localTasks: Int) : Stage
     }
 
     enum class Choice { DeviceCode, Email, Invited }
+
+    enum class WaitEnd { Denied, Expired }
 
     /** How to sign in to [hub]: by e-mail only when it says it can mail (an older hub never does). */
     fun choices(hub: Target): List<Choice> =
@@ -104,6 +115,8 @@ object Onboarding {
         is Stage.Setup, is Stage.SignIn -> Stage.Find(cameFromNewHub)
         is Stage.Code -> if (stage.hub.setup) Stage.Setup(stage.hub) else Stage.SignIn(stage.hub)
         is Stage.Email -> if (stage.sentTo != null) stage.copy(sentTo = null) else Stage.SignIn(stage.hub)
+        is Stage.AccountEmail -> if (stage.sentTo != null) stage.copy(sentTo = null, typed = stage.sentTo) else Stage.Welcome
+        is Stage.AccountWait -> Stage.AccountEmail(typed = stage.email)
         is Stage.Done -> null
     }
 
@@ -152,6 +165,9 @@ object Onboarding {
     /** A code from another device or an invite: 12 letters (or a link that holds one). */
     fun deviceCodeReady(code: String) = Joining.normal(code).length >= 12
 
+    /** An Ondaero account's e-mailed code: six digits. */
+    fun accountCodeReady(code: String) = Account.code(code) != null
+
     /** The e-mailed code: 8 letters (`XXXX-XXXX`). */
     fun emailCodeReady(code: String) = Joining.normal(code).length == 8
 
@@ -169,9 +185,10 @@ object Onboarding {
 
     /**
      * `ondaero://join?v=2&c=<code>&fp=<fp>&a=<hosts>&p=<port>&n=<hub name>`: from a QR code, an invite e-mail or a
-     * link opened on the phone. Unknown parameters are ignored.
+     * link opened on the phone. A cloud account's "Add a device" link is `ondaero://join?v=3&u=<origin>&c=<code>&n=…`
+     * (an https origin; plain http only as a debug build allows it, [debug]). Unknown parameters are ignored.
      */
-    fun parseLink(text: String): Joining.Ticket? {
+    fun parseLink(text: String, debug: Boolean = BuildConfig.DEBUG): Joining.Ticket? {
         val value = text.trim()
         val prefix = "ondaero://join"
         if (!value.startsWith(prefix, ignoreCase = true)) return null
@@ -184,6 +201,13 @@ object Onboarding {
             key to (runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: raw)
         }
         val code = Joining.normal(params["c"].orEmpty())
+        if (params["v"] == "3" || params.containsKey("u")) {
+            // Plain http to the LAN is checked again when the link is used (the debug switch).
+            val origin = Cloud.origin(params["u"].orEmpty(), debug, allowLan = debug) ?: return null
+            if (code.length < 8) return null
+            return Joining.Ticket(code, null, listOfNotNull(Cloud.hostOf(origin)), Onboarding.CLOUD_PORT,
+                params["n"]?.trim()?.ifEmpty { null } ?: "Ondaero", cloud = origin)
+        }
         val hosts = params["a"].orEmpty().split(",").mapNotNull { Hub.hostOf(it) }.distinct()
         if (code.length < 8 || hosts.isEmpty()) return null
         val port = params["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: Hub.PORT

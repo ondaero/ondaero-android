@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds only: the cloud hub's URL for testing (long press on the version in Settings) -->
+    <string name="cloud_debug_title">Cloud URL (debug)</string>
+    <string name="cloud_debug_url">Cloud URL</string>
+    <string name="cloud_debug_url_about">Empty: Ondaero\'s own. Now: %1$s</string>
+    <string name="cloud_debug_lan">Plain http to the LAN</string>
+    <string name="cloud_debug_wrong">Not an address this build may use: https, or http to this machine, the emulator\'s host or (with the switch) the LAN.</string>
+    <!-- Ondaero account (cloud): e-mail, six digits, waiting for a yes -->
+    <string name="account_lead">Sign in or create your account with your e-mail. We\'ll send you a 6-digit code — no password.</string>
+    <string name="account_recover_lead">Sign in without approval: we\'ll send you a new code. Every device of your account and your mailbox will be told.</string>
+    <string name="account_code_sent">We sent a 6-digit code to %1$s. It works once, for 10 minutes.</string>
+    <string name="account_code_label">6-digit code</string>
+    <string name="account_code_again">Send a new code</string>
+    <string name="account_sign_in">Sign in</string>
+    <string name="account_email_too_many">Too many codes asked for. Wait an hour, then try again.</string>
+    <string name="account_wait_title">Allow this phone on another device</string>
+    <string name="account_wait_hint">Open Ondaero on one of your devices and tap Allow. Check that it shows this number:</string>
+    <string name="account_wait_denied">Signing in was declined on another device.</string>
+    <string name="account_wait_expired">Nobody allowed it in time.</string>
+    <string name="account_try_again">Try again</string>
+    <string name="account_recover_later">No other device at hand? From %1$s you can sign in with a new e-mail code instead.</string>
+    <string name="account_recover_now">No other device at hand? Sign in with a new e-mail code instead. Your devices and your mailbox will be told.</string>
+    <string name="account_recover">Sign in with a new code</string>
+    <string name="account_problem_wrong_code">This code doesn\'t work. It may have expired — send a new one.</string>
+    <string name="account_problem_too_many">Too many tries. Wait a few minutes, then try again.</string>
+    <string name="account_problem_signup_closed">Registration opens soon. Until then, use Ondaero on this device or your own server.</string>
+    <string name="account_problem_disabled">This account is disabled.</string>
+    <string name="account_problem_too_many_devices">This account has as many devices as it may. Remove one in Settings → Devices on another device.</string>
+    <string name="account_problem_not_reached">Couldn\'t reach Ondaero. Check the network and try again.</string>
+    <string name="account_problem_not_cloud">This address isn\'t an Ondaero cloud hub.</string>
+    <string name="account_problem_busy">Ondaero can\'t send more codes right now. Try again later.</string>
+    <string name="account_problem_other_hub">Tasks from your previous hub or account are kept on this phone. Clear them first, or sign in to that same account.</string>
+    <!-- A signed-in device of the account: a new sign-in -->
+    <string name="account_signed_in_title">New sign-in to your Ondaero account</string>
+    <string name="account_signed_in_text">%1$s signed in. Not you? Remove it in Settings → Devices.</string>
+    <string name="account_signed_in_recovery">%1$s signed in with a new e-mail code, without approval. Not you? Remove it in Settings → Devices.</string>
+    <!-- Settings → Devices on an Ondaero account -->
+    <string name="account_signed_in_as">Ondaero account: %1$s</string>
+    <string name="account_sign_out">Sign out of this device</string>
+    <string name="account_sign_out_confirm">Sign out of your Ondaero account on this device? Your tasks stay in the account and on your other devices; the ones here stop syncing. Sign in again with your e-mail to sync them.</string>
+    <string name="account_add_device">To add a device, sign in on it with your account\'s e-mail, or scan the code below from it, and allow it here.</string>
+    <!-- An account's e-mail and deleting the account -->
+    <string name="account_email_change">Change e-mail</string>
+    <string name="account_email_new">New e-mail</string>
+    <string name="account_email_confirm">Confirm</string>
+    <string name="account_email_changed">Your account\'s e-mail is now %1$s.</string>
+    <string name="account_email_taken">This e-mail can\'t be used for your account. Try another one.</string>
+    <string name="account_delete">Delete account</string>
+    <string name="account_delete_short">Your account and everything only in it</string>
+    <string name="account_delete_about">Your Ondaero account goes for good: your devices are signed out, and your tasks, lists and files go with it. What you shared with others stays with them, by “Deleted account”. We\'ll send a code to your e-mail to confirm.</string>
+    <string name="account_delete_send">Send code</string>
+    <string name="account_delete_confirm">Delete for good</string>
+    <string name="account_delete_no_email">This account has no e-mail to confirm with.</string>
+    <string name="update_not_from_cloud">Updates come from where you installed Ondaero</string>
+</resources>

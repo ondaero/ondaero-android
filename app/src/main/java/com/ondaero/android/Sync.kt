@@ -165,6 +165,9 @@ object Sync {
     /** A device asks to join: told so the phone can ask the person even when the app is closed. */
     @Volatile var onJoin: ((JoinRequest) -> Unit)? = null
 
+    /** A new device signed in to this phone's Ondaero account. */
+    @Volatile var onSignedIn: ((SignedIn) -> Unit)? = null
+
     /** Commands already run, by id: one delivered twice runs once. */
     private val done = LinkedHashSet<String>()
 
@@ -258,17 +261,28 @@ object Sync {
         _status.value = Status.Connecting
         val address = addresses[next++ % addresses.size]
         trying = address
-        // Paired: only the hub's own certificate. Moving from the first version: the one seen now, kept once this
-        // phone's own token opened the line and the hub named the same certificate (welcome.tls).
-        val linePin = Trust.Pin(Hub.fingerprint(app).ifEmpty { null })
-        pin = linePin
-        val client = Trust.client(linePin, builder())
+        val client = if (Hub.isCloud(app)) {
+            // A cloud hub: the system's certificates, nothing pinned or learnt (welcome.tls is null there).
+            pin = null
+            Hub.http(app, builder()) ?: run {
+                // Saved as plain http that this build may no longer reach (see Cloud.transport): left alone.
+                _status.value = Status.Refused
+                return
+            }
+        } else {
+            // Paired: only the hub's own certificate. Moving from the first version: the one seen now, kept once this
+            // phone's own token opened the line and the hub named the same certificate (welcome.tls).
+            val linePin = Trust.Pin(Hub.fingerprint(app).ifEmpty { null })
+            pin = linePin
+            Trust.client(linePin, builder())
+        }
         if (Hub.deviceToken(app).isEmpty() && !Hub.register(app, client, address)) {
             _status.value = Status.Refused
             later(wait())
             return
         }
-        val url = address.replaceFirst("https", "wss") + "/v1/ws"
+        // https → wss, and (a hub for testing) http → ws.
+        val url = address.replaceFirst("http", "ws") + "/v1/ws"
         val request = Request.Builder().url(url)
             .header("Authorization", "Bearer ${Hub.deviceToken(app)}")
             .build()
@@ -307,7 +321,8 @@ object Sync {
         worker.execute {
             if (socket !== webSocket) return@execute
             socket = null
-            if (code == 401 || code == 4001) {
+            // 4001 removed; 4003 an account disabled or deleted (a cloud hub): its token is gone either way.
+            if (code == 401 || code == 4001 || code == 4003) {
                 // The hub no longer knows this phone: it was removed there. It does not come back by itself; the phone
                 // goes on alone with what it has, and may join that hub again.
                 Hub.prefs(app).edit().remove("device_token").apply()
@@ -542,7 +557,11 @@ object Sync {
             }
             "device_signed_in" -> {
                 val device = message.optJSONObject("device")?.optString("name") ?: message.optString("device")
-                _signedIn.value = SignedIn(device, message.optString("person_name"), message.optString("via"))
+                val news = SignedIn(device, message.optString("person_name"), message.optString("via"),
+                    message.optJSONObject("device")?.optString("platform").orEmpty())
+                _signedIn.value = news
+                // An Ondaero account: every new sign-in is a security notice, told even with the app closed.
+                if (Hub.isCloud(app)) onSignedIn?.invoke(news)
             }
             "me" -> readMe(message)
             "join_request" -> {
@@ -1554,8 +1573,11 @@ object Sync {
     /** Whether this person's name and e-mail can be changed here: the hub says `profile`, or told `me.email`. */
     fun profileEditable(): Boolean = _me.value?.profile == true || _capabilities.value?.profile == true
 
-    /** A new device was let in at once (an e-mailed code or a person invite): told to owner devices. */
-    data class SignedIn(val device: String, val person: String, val via: String)
+    /**
+     * A new device came in: told to owner devices (an e-mailed code or a person invite), and on a cloud hub to every
+     * device of the account (`via` `email`, `approved` or `recovery`).
+     */
+    data class SignedIn(val device: String, val person: String, val via: String, val platform: String = "")
 
     private val _signedIn = MutableStateFlow<SignedIn?>(null)
     val signedIn: StateFlow<SignedIn?> = _signedIn

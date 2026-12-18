@@ -41,8 +41,17 @@ object Updates {
     fun installed(context: Context): Long =
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
 
+    /**
+     * Whether the hub is asked for new builds: a self-hosted one serves the app it was given (`/v1/app`); a cloud hub
+     * serves none, so the app's updates come from where it was installed.
+     */
+    fun fromHub(cloud: Boolean): Boolean = !cloud
+
+    fun fromHub(context: Context): Boolean = fromHub(Hub.isCloud(context))
+
     /** Looks now, and then every six hours, while the service runs. */
     suspend fun check(context: Context) {
+        if (!fromHub(context)) return
         while (true) {
             look(context)
             delay(6 * 3600_000L)
@@ -51,6 +60,7 @@ object Updates {
 
     /** Whether the server answered (at any of its addresses, the first that does). */
     suspend fun look(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!fromHub(context)) return@withContext false
         val client = client(context) ?: return@withContext false
         for (address in Hub.ordered(context)) {
             try {
@@ -89,6 +99,7 @@ object Updates {
 
     /** The new build fetched and handed to Android's installer, which asks the person. */
     suspend fun install(context: Context) = withContext(Dispatchers.IO) {
+        if (!fromHub(context)) return@withContext
         val address = working ?: Hub.addresses(context).firstOrNull() ?: return@withContext
         _step.value = Step.Downloading
         try {

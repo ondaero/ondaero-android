@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Release: https only. A self-hosted hub is reached over TLS with its own certificate pinned in the app (Trust.Pin);
+    the cloud hub with the system's certificates. No plain http anywhere. The debug build has its own copy
+    (src/debug) for testing against a hub on this machine, the emulator's host or the LAN.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

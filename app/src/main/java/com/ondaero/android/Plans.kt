@@ -20,10 +20,13 @@ data class TeamCapabilities(
     val profile: Boolean = false,
     /** The hub makes person invites (`person_invite_create`). */
     val personInvites: Boolean = false,
+    /** An account hub (cloud): a device is its account's, signs in by e-mail; no hub owner. */
+    val account: Boolean = false,
 ) {
     fun json(): JSONObject = JSONObject().put("team", team).put("personal_plan", personalPlan)
         .put("invite_email", inviteEmail).put("assistant_chat", assistantChat).put("list_delete", listDelete)
         .put("board_columns", boardColumns).put("profile", profile).put("person_invites", personInvites)
+        .put("account", account)
 
     companion object {
         val NONE = TeamCapabilities()
@@ -34,6 +37,7 @@ data class TeamCapabilities(
             inviteEmail = json.optBoolean("invite_email"), assistantChat = json.optBoolean("assistant_chat"),
             listDelete = json.optBoolean("list_delete"), boardColumns = json.optBoolean("board_columns"),
             profile = json.optBoolean("profile"), personInvites = json.optBoolean("person_invites"),
+            account = json.optBoolean("account"),
         )
     }
 }

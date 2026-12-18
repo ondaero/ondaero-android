@@ -102,6 +102,14 @@ object Shade {
         }
     }
 
+    /** A new sign-in to this phone's Ondaero account: the device, and how it came in (a recovery stands out). */
+    fun signedIn(context: Context, news: Sync.SignedIn) {
+        val device = if (news.platform.isEmpty()) news.device else "${news.device} (${news.platform})"
+        val text = context.getString(if (news.via == "recovery") R.string.account_signed_in_recovery
+            else R.string.account_signed_in_text, device)
+        note(context, context.getString(R.string.account_signed_in_title), text, DEVICES_CHANNEL)
+    }
+
     fun cancelJoin(context: Context, id: String) {
         context.getSystemService(NotificationManager::class.java).cancel(joinTag(id), 1)
     }

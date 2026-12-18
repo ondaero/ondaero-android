@@ -138,10 +138,12 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
     val status by Sync.status.collectAsStateWithLifecycle()
     val ownSpaces = spaces.filter { it.role == "owner" }
     var inviting by remember { mutableStateOf(false) }
+    // An Ondaero account: no hub to own or address to change; a new device signs in with the account's e-mail.
+    val cloud = Hub.isCloud(context) || capabilities?.account == true
 
     Page(stringResource(R.string.devices_title), state, padding, back = back) {
         item(key = "profile-title") { SectionTitle(stringResource(R.string.profile_title)) }
-        item(key = "profile") { ProfileCard(signOut = { leaving = true }) }
+        item(key = "profile") { ProfileCard(signOut = { leaving = true }, deleted = back) }
         item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title)) }
         item(key = "list") {
             GlassCard(rows = true) {
@@ -149,6 +151,9 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                     .forEach { device -> DeviceRow(device, owner, { renaming = device }, { removing = device }) }
                 said?.let { Text(it, color = palette.danger, modifier = Modifier.rowInset()) }
             }
+        }
+        if (cloud) {
+            item(key = "account-add") { Text(stringResource(R.string.account_add_device), color = palette.secondary) }
         }
         if (owner) {
             item(key = "add") {
@@ -168,8 +173,8 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 }
             }
         }
-        item(key = "hub-title") { SectionTitle(Hub.name(context)) }
-        item(key = "hub") {
+        if (!cloud) item(key = "hub-title") { SectionTitle(Hub.name(context)) }
+        if (!cloud) item(key = "hub") {
             GlassCard {
                 Field(stringResource(R.string.devices_hub_addresses), hosts, { if (!checkingAddress) { hosts = it; addressFeedback = null } }, lines = 2,
                     keyboard = KeyboardType.Uri)
@@ -267,7 +272,10 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 }) { Text(stringResource(R.string.profile_sign_out_short), color = palette.danger) }
             },
             dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.cancel)) } },
-            text = { Text(stringResource(R.string.profile_sign_out_confirm, Hub.name(context))) },
+            text = {
+                Text(if (cloud) stringResource(R.string.account_sign_out_confirm)
+                    else stringResource(R.string.profile_sign_out_confirm, Hub.name(context)))
+            },
         )
     }
 }
@@ -371,7 +379,9 @@ fun JoinPrompt() {
                 Text(request.check.chunked(3).joinToString(" "),
                     style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 40.sp),
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                if (request.people.isNotEmpty()) {
+                // On a cloud hub the device is always the account's own: nobody to choose.
+                val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
+                if (request.people.isNotEmpty() && !Hub.isCloud(context) && capabilities?.account != true) {
                     Spacer(Modifier.height(16.dp))
                     Text(stringResource(R.string.join_whose), color = palette.secondary)
                     val label = when (owner) {

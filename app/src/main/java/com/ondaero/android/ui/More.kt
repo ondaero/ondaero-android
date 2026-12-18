@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.BuildConfig
 import com.ondaero.android.R
 import androidx.compose.ui.res.stringResource
 import com.ondaero.android.Sync
@@ -303,8 +304,11 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     var allowed by remember { mutableStateOf(Updates.allowed(context)) }
     var looked by remember { mutableStateOf(false) }
     var unreachable by remember { mutableStateOf(false) }
+    // A cloud hub serves no builds of the app: nothing to look for there.
+    val fromHub = remember { Updates.fromHub(context) }
     // Looked at again each time the card shows: the service's own look may be hours old.
     LaunchedEffect(Unit) {
+        if (!fromHub) return@LaunchedEffect
         unreachable = !Updates.look(context)
         looked = true
     }
@@ -313,6 +317,9 @@ fun UpdateCard(modifier: Modifier = Modifier) {
         onPauseOrDispose { }
     }
     val installed = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    // Debug builds: a long press on the version opens the cloud URL for testing.
+    var debugCloud by remember { mutableStateOf(false) }
+    if (debugCloud) CloudDebugDialog { debugCloud = false }
     GlassCard(modifier, rows = true) {
         GlassRow(
             available?.let { stringResource(R.string.update_available, it.name) } ?: stringResource(R.string.update_installed, installed.orEmpty()),
@@ -321,6 +328,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 Updates.Step.Installing -> stringResource(R.string.update_installing)
                 Updates.Step.Failed -> stringResource(R.string.update_failed)
                 Updates.Step.Idle -> when {
+                    !fromHub -> stringResource(R.string.update_not_from_cloud)
                     available != null -> stringResource(R.string.update_current, installed.orEmpty())
                     unreachable -> stringResource(R.string.update_unreachable)
                     looked -> stringResource(R.string.update_latest)
@@ -328,8 +336,9 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 }
             },
             leading = { IconTile(Icons.Rounded.SystemUpdate, if (available != null) palette.good else palette.secondary) },
+            onLongClick = if (BuildConfig.DEBUG) ({ debugCloud = true }) else null,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.rowInset()) {
+        if (fromHub) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.rowInset()) {
             if (available != null && !allowed) {
                 GlassButton(stringResource(R.string.update_allow), prominent = true) { Updates.allow(context) }
             } else if (available != null) {

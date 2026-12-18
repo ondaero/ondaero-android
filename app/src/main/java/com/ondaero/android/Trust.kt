@@ -11,9 +11,10 @@ import javax.net.ssl.X509TrustManager
 import okhttp3.OkHttpClient
 
 /**
- * Ondaero Hub's TLS: the hub makes its own certificate, so the phone pins its fingerprint (SHA-256 of the DER
+ * Ondaero Hub's TLS. A self-hosted hub makes its own certificate, so the phone pins its fingerprint (SHA-256 of the DER
  * certificate) instead of asking a certificate authority. The fingerprint comes from the QR code, or is learnt and
  * then proven while joining (Joining.proof), and every later connection must show that same certificate.
+ * A cloud hub ([system]) has a normal public certificate: the system's trust store and host name check, as any https.
  */
 object Trust {
     private val base: OkHttpClient = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).build()
@@ -51,6 +52,9 @@ object Trust {
         return builder.sslSocketFactory(tls.socketFactory, pin).hostnameVerifier { _, session -> pin.matches(session) }
             .build()
     }
+
+    /** A cloud hub's client: OkHttp's own, trusting the system's certificates and checking the host name. */
+    fun system(builder: OkHttpClient.Builder = base.newBuilder()): OkHttpClient = builder.build()
 
     fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
