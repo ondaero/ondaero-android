@@ -153,7 +153,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         }
         welcomeCode = text
         welcome = Onboarding.Stage.Code(Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint,
-            setup = false, emailSignin = false), invited = true)
+            setup = false, emailSignin = false, cloud = ticket.cloud), invited = true)
     }
     var openList by rememberSaveable { mutableStateOf<String?>(null) }
     var calendarDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }

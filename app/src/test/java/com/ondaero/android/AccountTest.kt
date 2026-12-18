@@ -104,6 +104,30 @@ class AccountTest {
         assertTrue(TeamCapabilities.of(TeamCapabilities(account = true).json()).account)
     }
 
+    @Test fun aCloudAccountsAddADeviceLinkIsRead() {
+        // As the hub makes it: ondaero://join?v=3&u=<quote_plus(url)>&c=<code>&n=<quote(name)>.
+        val ticket = Onboarding.parseLink("ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com&c=ABCDEFGHJKLM&n=Ondaero",
+            debug = false)!!
+        assertEquals("https://hub.ondaero.com", ticket.cloud)
+        assertEquals("ABCDEFGHJKLM", ticket.code)
+        assertEquals(listOf("hub.ondaero.com"), ticket.hosts)
+        assertNull(ticket.fingerprint)
+        assertEquals("Ondaero", ticket.name)
+        // Typed back as a code on the same hub, it stays the cloud's.
+        val target = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, null, false, false, ticket.cloud)
+        assertEquals("https://hub.ondaero.com", target.ticket("ABCDEFGHJKLM").cloud)
+        assertTrue(Onboarding.typed("ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com&c=ABCDEFGHJKLM") is Onboarding.Typed.Link)
+    }
+
+    @Test fun aCloudLinkIsHttpsUnlessADebugBuildAllowsIt() {
+        assertNull(Onboarding.parseLink("ondaero://join?v=3&u=http%3A%2F%2F10.0.2.2%3A8080&c=ABCDEFGHJKLM", debug = false))
+        assertEquals("http://10.0.2.2:8080",
+            Onboarding.parseLink("ondaero://join?v=3&u=http%3A%2F%2F10.0.2.2%3A8080&c=ABCDEFGHJKLM", debug = true)!!.cloud)
+        assertNull(Onboarding.parseLink("ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com%2Fpath&c=ABCDEFGHJKLM", debug = false))
+        assertNull(Onboarding.parseLink("ondaero://join?v=3&u=https%3A%2F%2Fhub.ondaero.com&c=AB", debug = false))
+        assertNull(Onboarding.parseLink("ondaero://join?v=2&c=ABCDEFGHJKLM&a=hub.test")!!.cloud)
+    }
+
     @Test fun recoveryOpensADayAfterTheFirstWait() {
         assertFalse(Account.recoverable(1_000, 0))
         assertFalse(Account.recoverable(1_000, 2_000))

@@ -220,4 +220,57 @@ object Account {
         Sync.holdLocal(context, rejoin == Rejoin.Fresh)
         Hub.keepCloud(context, origin, answer.hubName, answer.token, answer.role, Onboarding.email(email) ?: email)
     }
+
+    // A cloud account's "Add a device" link (`ondaero://join?v=3&u=<origin>&c=<code>&n=<name>`).
+
+    /** Joins the account of [ticket] (a cloud link): the code's proof, then a yes on the inviting device. Blocking. */
+    fun join(context: Context, ticket: Joining.Ticket, step: (Joining.Step) -> Unit) {
+        val origin = ticket.cloud ?: return
+        val fail = { problem: Joining.Problem -> step(Joining.Step.Failed(problem)) }
+        // The kept tasks of another hub or account never go to this one (the account's e-mail is not known yet).
+        when (rejoin(context, origin, "")) {
+            Rejoin.Paired -> return
+            Rejoin.ClearFirst, Rejoin.Same -> return fail(Joining.Problem.OtherHub)
+            Rejoin.Fresh -> Unit
+        }
+        step(Joining.Step.Connecting)
+        val client = client(context, origin) ?: return fail(Joining.Problem.NotReached)
+        val info = info(context, origin)?.takeIf { it.cloud } ?: return fail(Joining.Problem.NotReached)
+        val binding = Cloud.binding(origin, info.url, BuildConfig.DEBUG) ?: return fail(Joining.Problem.NotSameHub)
+        val payload = JSONObject()
+            .put("proof", Joining.proof(ticket.code, binding))
+            .put("name", Hub.deviceName(context))
+            .put("kind", "phone")
+            .put("platform", Hub.platform())
+            .put("app_version", Hub.appVersion(context))
+        val asked = runCatching {
+            client.newCall(Request.Builder().url("$origin/v1/join").post(payload.toString().toRequestBody(json)).build())
+                .execute().use { it.code to it.body?.string().orEmpty() }
+        }.getOrNull() ?: return fail(Joining.Problem.NotReached)
+        val joinId = when (asked.first) {
+            200 -> runCatching { JSONObject(asked.second) }.getOrNull()?.let { answer ->
+                step(Joining.Step.Confirm(answer.optString("check")))
+                answer.optString("join").ifEmpty { null }
+            } ?: return fail(Joining.Problem.NotReached)
+            403 -> return fail(Joining.Problem.WrongCode)
+            429 -> return fail(Joining.Problem.TooManyTries)
+            else -> return fail(Joining.Problem.NotReached)
+        }
+        val until = System.currentTimeMillis() + 6 * 60_000L
+        while (System.currentTimeMillis() < until) {
+            val started = System.currentTimeMillis()
+            when (val answer = waitFor(context, origin, joinId)) {
+                is Answer.In -> {
+                    Sync.holdLocal(context, true)
+                    Hub.keepCloud(context, origin, answer.hubName.ifBlank { ticket.name }, answer.token, answer.role, "")
+                    step(Joining.Step.Done)
+                    return
+                }
+                Answer.Denied -> return fail(Joining.Problem.Denied)
+                Answer.Expired -> return fail(Joining.Problem.Expired)
+                else -> if (System.currentTimeMillis() - started < 2000) Thread.sleep(2000)
+            }
+        }
+        fail(Joining.Problem.Expired)
+    }
 }

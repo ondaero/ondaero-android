@@ -35,5 +35,5 @@
     <string name="account_signed_in_as">Аккаунт Ondaero: %1$s</string>
     <string name="account_sign_out">Выйти на этом устройстве</string>
     <string name="account_sign_out_confirm">Выйти из аккаунта Ondaero на этом устройстве? Задачи останутся в аккаунте и на других устройствах, а здесь перестанут синхронизироваться. Чтобы снова синхронизировать их, войдите по e-mail.</string>
-    <string name="account_add_device">Чтобы добавить устройство, войдите на нём по e-mail аккаунта и разрешите вход здесь.</string>
+    <string name="account_add_device">Чтобы добавить устройство, войдите на нём по e-mail аккаунта или отсканируйте им код ниже и разрешите вход здесь.</string>
 </resources>

@@ -39,8 +39,10 @@ object Onboarding {
         val fingerprint: String?,
         val setup: Boolean,
         val emailSignin: Boolean,
+        /** A cloud account's origin (from its "Add a device" link). */
+        val cloud: String? = null,
     ) {
-        fun ticket(code: String) = Joining.Ticket(code, fingerprint, hosts, port, name)
+        fun ticket(code: String) = Joining.Ticket(code, fingerprint, hosts, port, name, cloud)
     }
 
     fun target(found: Joining.Found) =
@@ -183,9 +185,10 @@ object Onboarding {
 
     /**
      * `ondaero://join?v=2&c=<code>&fp=<fp>&a=<hosts>&p=<port>&n=<hub name>`: from a QR code, an invite e-mail or a
-     * link opened on the phone. Unknown parameters are ignored.
+     * link opened on the phone. A cloud account's "Add a device" link is `ondaero://join?v=3&u=<origin>&c=<code>&n=…`
+     * (an https origin; plain http only as a debug build allows it, [debug]). Unknown parameters are ignored.
      */
-    fun parseLink(text: String): Joining.Ticket? {
+    fun parseLink(text: String, debug: Boolean = BuildConfig.DEBUG): Joining.Ticket? {
         val value = text.trim()
         val prefix = "ondaero://join"
         if (!value.startsWith(prefix, ignoreCase = true)) return null
@@ -198,6 +201,13 @@ object Onboarding {
             key to (runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: raw)
         }
         val code = Joining.normal(params["c"].orEmpty())
+        if (params["v"] == "3" || params.containsKey("u")) {
+            // Plain http to the LAN is checked again when the link is used (the debug switch).
+            val origin = Cloud.origin(params["u"].orEmpty(), debug, allowLan = debug) ?: return null
+            if (code.length < 8) return null
+            return Joining.Ticket(code, null, listOfNotNull(Cloud.hostOf(origin)), Onboarding.CLOUD_PORT,
+                params["n"]?.trim()?.ifEmpty { null } ?: "Ondaero", cloud = origin)
+        }
         val hosts = params["a"].orEmpty().split(",").mapNotNull { Hub.hostOf(it) }.distinct()
         if (code.length < 8 || hosts.isEmpty()) return null
         val port = params["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: Hub.PORT

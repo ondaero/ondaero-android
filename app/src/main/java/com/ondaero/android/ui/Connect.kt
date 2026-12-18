@@ -154,7 +154,8 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
         }
         if (cloud) {
             item(key = "account-add") { Text(stringResource(R.string.account_add_device), color = palette.secondary) }
-        } else if (owner) {
+        }
+        if (owner) {
             item(key = "add") {
                 GlassButton(stringResource(R.string.devices_add), Icons.Rounded.Add, Modifier.fillMaxWidth(),
                     prominent = true) {

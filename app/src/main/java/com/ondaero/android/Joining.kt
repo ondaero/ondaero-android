@@ -32,6 +32,8 @@ object Joining {
     /** What a QR code (or a found hub and a typed code) says. */
     data class Ticket(
         val code: String, val fingerprint: String?, val hosts: List<String>, val port: Int, val name: String,
+        /** A cloud account's link (`v=3`): the hub's origin; it is joined there, not at [hosts]. */
+        val cloud: String? = null,
     )
 
     /** A hub that answered on this network. */
@@ -174,6 +176,7 @@ object Joining {
 
     /** Joins the hub of [ticket]; [step] is told each step. Blocking, up to the five minutes the owner has. */
     fun join(context: Context, ticket: Ticket, step: (Step) -> Unit) {
+        if (ticket.cloud != null) { Account.join(context, ticket, step); return }
         val rejoin = allowed(context, ticket.fingerprint)
         if (rejoin == Rejoin.Paired) return
         if (rejoin == Rejoin.ClearFirst) { step(Step.Failed(Problem.OtherHub)); return }

@@ -171,7 +171,7 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
             Stage.SelfHost -> SelfHost(padding, titleBack, connect = { go(Stage.Find()) }, install = { go(Stage.NewHub) })
             Stage.NewHub -> NewHub(padding, titleBack) { go(Stage.Find(fromNewHub = true)) }
             is Stage.Find -> FindHub(padding, titleBack, chosen = { go(Onboarding.afterFind(it)) }, scanned = { ticket ->
-                val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false)
+                val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false, ticket.cloud)
                 code = ticket.code
                 go(Stage.Code(hub))
                 join(ticket)
