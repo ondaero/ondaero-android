@@ -166,7 +166,7 @@ object Transfers {
     private fun shade(context: Context, transfer: Transfer) {
         val out = transfer.way == Way.Out
         val builder = Notification.Builder(context, Shade.SHARE_CHANNEL)
-            .setSmallIcon(R.drawable.ic_island)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOnlyAlertOnce(true)
         when (transfer.state) {
             State.Going -> builder

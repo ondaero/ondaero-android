@@ -109,7 +109,7 @@ object Alarms {
             Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.DONE).putExtra(EXTRA_ID, id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_island)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)

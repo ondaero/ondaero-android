@@ -292,7 +292,7 @@ class LinkService : Service() {
         manager.notify(
             FIND_ID,
             Notification.Builder(this, FIND_CHANNEL)
-                .setSmallIcon(R.drawable.ic_island)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.find_title))
                 .setContentText(getString(R.string.find_text))
                 .setContentIntent(stop)

@@ -85,7 +85,7 @@ object Shade {
         val check = request.check.chunked(3).joinToString(" ")
         val text = context.getString(R.string.join_text, check)
         val builder = Notification.Builder(context, DEVICES_CHANNEL)
-            .setSmallIcon(R.drawable.ic_island)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.join_title, request.name))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -127,7 +127,7 @@ object Shade {
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val builder = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_island)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -172,7 +172,7 @@ object Shade {
         // The lock screen shows the timer, not what plays.
         builder.setVisibility(Notification.VISIBILITY_PRIVATE)
         builder.setPublicVersion(
-            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_island)
+            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(timer?.let { phaseName(context, it.phase) } ?: "Ondaero")
                 .apply {
                     if (timer?.running == true && timer.endsAtMs != null) {
@@ -239,7 +239,7 @@ object Shade {
         }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(context, PHASE_CHANNEL)
-            .setSmallIcon(R.drawable.ic_island)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)
@@ -268,7 +268,7 @@ object Shade {
     /** A note for the phone itself: a reminder, another device's battery, what came from a computer. */
     fun note(context: Context, title: String, text: String, channel: String = NOTE_CHANNEL, tap: PendingIntent? = null) {
         val builder = Notification.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_island)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
