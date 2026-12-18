@@ -47,4 +47,5 @@
     <string name="account_delete_send">Надіслати код</string>
     <string name="account_delete_confirm">Видалити назавжди</string>
     <string name="account_delete_no_email">Акаунт не має e-mail для підтвердження.</string>
+    <string name="update_not_from_cloud">Оновлення надходять звідти, звідки встановлено Ondaero</string>
 </resources>
