@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -204,8 +206,11 @@ fun TaskSheet(
     ModalBottomSheet(
         onDismissRequest = ::cancel,
         sheetState = sheet,
+        containerColor = palette.ground,
+        contentColor = palette.text,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
     ) {
-        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             // Cancel and Save stay at the top, above whatever the keyboard covers.
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(::cancel) { Text(stringResource(R.string.pl_cancel)) }
@@ -220,7 +225,7 @@ fun TaskSheet(
                     Button({ save() }, enabled = !finishing) { Text(stringResource(R.string.pl_save)) }
                 }
             }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 // Where it is, then the task in large type: the card reads as the task, not as a form.
                 val where = lists.firstOrNull { it.id == draft.listId }?.name ?: lists.firstOrNull { it.default }?.name
                     ?: stringResource(R.string.pl_default_list)
@@ -268,6 +273,18 @@ fun TaskSheet(
                 Spacer(Modifier.height(10.dp))
                 Box {
                 Column {
+                OutlinedTextField(
+                    draft.note, { draft = draft.copy(note = it) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 152.dp),
+                    readOnly = viewOnly,
+                    shape = RoundedCornerShape(16.dp),
+                    label = { Text(stringResource(R.string.pl_note)) },
+                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Spacer(Modifier.height(12.dp))
+                SubtasksBlock(draft.subtasks, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
+                Spacer(Modifier.height(12.dp))
                 // Another list: the task starts in that list's first column, as the hub does.
                 ListRow(draft.listId, lists) {
                     draft = draft.copy(listId = it, columnId = if (it == draft.listId) draft.columnId else null)
@@ -280,16 +297,27 @@ fun TaskSheet(
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
                 AssigneeRow(task, draft.assigneeIds) { draft = draft.copy(assigneeIds = it) }
+                Text(stringResource(R.string.device_hint), style = MaterialTheme.typography.labelMedium, color = palette.secondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val other = draft.tags.filterNot(::isDeviceTag)
+                    for ((tag, label) in listOf("ondaero-phone" to R.string.device_phone, "ondaero-pc" to R.string.device_pc)) {
+                        val selected = tag in draft.tags
+                        FilterChip(selected, {
+                            draft = draft.copy(tags = if (selected) other else other + tag)
+                        }, { Text(stringResource(label)) }, enabled = other.size < 20)
+                    }
+                }
+                if ("ondaero-phone" in draft.tags) {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    if (!android.provider.Settings.canDrawOverlays(ctx)) {
+                        androidx.compose.material3.TextButton(onClick = {
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + ctx.packageName))
+                            runCatching { ctx.startActivity(intent) }
+                        }) { Text(stringResource(R.string.device_island)) }
+                    }
+                }
                 TagsRow(draft.tags, tagText, { tagText = it }) { draft = draft.copy(tags = it) }
-                SubtasksBlock(draft.subtasks, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    draft.note, { draft = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-                    label = { Text(stringResource(R.string.pl_note)) },
-                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
                 }
                 // Viewing only: the fields above show, taps on them go nowhere.
                 if (viewOnly) Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {})

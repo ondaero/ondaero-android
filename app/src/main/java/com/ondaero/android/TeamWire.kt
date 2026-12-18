@@ -9,6 +9,24 @@ import org.json.JSONObject
  * keeps; this decides, so that several devices can be played through it in tests.
  */
 object TeamWire {
+    /** Keep the destination on retries. Omit unchanged columns so a rename cannot reset the board. */
+    fun listPut(list: Sync.TaskList, columns: Boolean = false) = JSONObject().put("t", "list").put("op", "put").put("list",
+        JSONObject().put("id", list.id).put("name", list.name).put("position", list.position)
+            .put("updated_ms", list.updatedMs)
+            .apply { list.spaceId?.let { put("space_id", it) } }
+            .apply { if (columns) put("columns", BoardColumns.json(list.columns)) })
+
+    fun sharedSpaces(spaces: List<Sync.Space>, lists: List<Sync.TaskList>): List<Sync.Space> {
+        val personal = lists.firstOrNull { it.default }?.spaceId
+        return spaces.filter { it.id.isNotBlank() && it.id != personal }
+    }
+
+    fun contacts(members: List<Sync.Member>, self: String?, space: String): List<Sync.Member> {
+        if (self.isNullOrBlank()) return emptyList()
+        val present = members.filter { it.spaceId == space }.mapTo(mutableSetOf(self)) { it.personId }
+        return members.filter { it.personId.isNotBlank() && present.add(it.personId) }.sortedBy { it.name }
+    }
+
     fun writableList(list: Sync.TaskList, spaces: List<Sync.Space>, standalone: Boolean): Boolean =
         if (list.spaceId == null) standalone
         else spaces.any { it.id == list.spaceId && (it.role == "owner" || it.role == "editor") }

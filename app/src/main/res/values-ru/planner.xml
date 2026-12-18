@@ -165,11 +165,11 @@
     <string name="pl_hub_refused">Хаб больше не принимает этот телефон. Подключите его заново в «Устройствах».</string>
     <string name="pl_all_tasks">Все задачи</string>
     <string name="pl_team_create">Создать пространство</string>
-    <string name="pl_team_invite">Пригласить редактором</string>
-    <string name="pl_team_invite_to">Пригласить редактора в «%1$s»</string>
     <string name="pl_team_accept">Вступить в «%1$s»</string>
     <string name="pl_team_failed">Хаб не подтвердил запрос.</string>
-    <string name="pl_team_email_to">Пригласить по почте в %1$s</string>
+    <string name="ws_editor">Редактор</string>
+    <string name="ws_viewer">Только чтение</string>
+    <string name="ws_empty">Создайте пространство и нажмите «Добавить людей» в его карточке.</string>
     <string name="pl_team_email_title">Пригласить по почте</string>
     <string name="pl_team_email_address">Адрес почты</string>
     <string name="pl_team_email_queued">Hub поставил письмо в очередь. Доставка не подтверждена; код действует 7 дней.</string>
@@ -204,4 +204,27 @@
         <item quantity="other">Её %1$d задачи перейдут в «%2$s».</item>
     </plurals>
     <string name="pl_move_to_column">Переместить в колонку</string>
+    <string name="device_phone">Телефон</string>
+    <string name="device_pc">ПК</string>
+    <string name="device_hint">При разблокировке · для исполнителей, без них — для всех</string>
+    <string name="device_island">Разрешить Остров поверх приложений</string>
+    <string name="task_upcoming">Дальше</string>
+    <string name="task_finished">Выполнено</string>
+    <string name="task_board">Доска</string>
+    <string name="task_plain">Оставить обычный текст</string>
+    <string name="task_detect">Распознать дату и теги</string>
+    <string name="task_link_short">Связь</string>
+    <string name="ws_title">Общие пространства</string>
+    <string name="ws_name">Название пространства</string>
+    <string name="ws_people">Участники · %1$d</string>
+    <string name="ws_owner">Владелец</string>
+    <string name="ws_contacts">Из других пространств</string>
+    <string name="ws_add">Добавить людей</string>
+    <string name="ws_link">Пригласить по ссылке или QR-коду</string>
+    <string name="ws_send">Отправить приглашение</string>
+    <string name="ws_sent">Приглашение отправлено</string>
+    <string name="ws_connect">Создавайте общие списки и приглашайте людей.</string>
+    <string name="ws_offline">Для управления пространствами нужна связь с хабом.</string>
+    <string name="ws_old">Этот хаб не поддерживает общие пространства.</string>
+    <string name="ws_no_contacts">Этот хаб позволяет пригласить только участников других пространств. Пока таких контактов нет.</string>
 </resources>

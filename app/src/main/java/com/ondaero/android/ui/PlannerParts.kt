@@ -231,7 +231,7 @@ fun PlannerTaskRow(
                     Icon(
                         if (task.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                         stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),
-                        tint = if (task.done) palette.accent else palette.secondary,
+                        tint = if (viewOnly) palette.secondary else palette.accent,
                     )
                 }
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
@@ -254,7 +254,11 @@ fun PlannerTaskRow(
                             if (task.pinned) Meta(Icons.Rounded.PushPin, null, palette.accent)
                             if (task.subtasks.isNotEmpty()) Meta(Icons.Rounded.Checklist, "${task.subtasks.count { it.done }}/${task.subtasks.size}", palette.secondary)
                             if (task.attachments.isNotEmpty()) Meta(Icons.Rounded.AttachFile, "${task.attachments.size}", palette.secondary)
-                            task.tags.take(3).forEach { Text("#$it", style = MaterialTheme.typography.labelMedium.copy(color = palette.accent), maxLines = 1) }
+                            val device = task.tags.firstOrNull(::isDeviceTag)
+                            if (device != null) Text(stringResource(if (device == PC_TAG) R.string.device_pc else R.string.device_phone),
+                                Modifier.background(palette.accent.copy(alpha = 0.13f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                            task.tags.filterNot(::isDeviceTag).take(3).forEach { Text("#$it", style = MaterialTheme.typography.labelMedium.copy(color = palette.accent), maxLines = 1) }
                             if (task.assigneeIds.isNotEmpty()) {
                                 val people by com.ondaero.android.Sync.members.collectAsStateWithLifecycle()
                                 task.assigneeIds.take(3).forEach { id -> Avatar(people.firstOrNull { it.personId == id }?.name ?: "?", id, 18) }
@@ -331,6 +335,7 @@ fun QuickAdd(
     onText: (String) -> Unit,
     words: Words,
     focus: FocusRequester,
+    device: String?,
     retarget: (Target) -> Unit,
     added: (Sync.Task) -> Unit,
     modifier: Modifier = Modifier,
@@ -349,14 +354,18 @@ fun QuickAdd(
     val destination = TeamWire.captureDestination(target.listId, lists, spaces, standalone)
     val listName = if (destination == null) stringResource(R.string.pl_capture_destination)
         else candidates.firstOrNull { it.id == destination }?.name ?: stringResource(R.string.pl_default_list)
+    val capture = captureTask(text, LocalDate.now(), device)
+    var literal by remember { mutableStateOf(false) }
     val send = {
         if (text.isBlank()) needsTitle = true
         else {
-            val task = Sync.quickAddTask(text, target.listId, target.dueDate?.toString(),
-                LocalDate.now().toString().takeIf { target.myDay }, remind)
+            val parsed = if (literal) Capture(text.trim(), null, null, listOfNotNull(device)) else capture
+            val task = Sync.quickAddTask(parsed.title, target.listId, (parsed.date ?: target.dueDate)?.toString(),
+                LocalDate.now().toString().takeIf { target.myDay }, remind, parsed.time, parsed.tags)
             if (task == null) needsDestination = true
             else {
                 onText("")
+                literal = false
                 remind = null
                 needsTitle = false
                 needsDestination = false
@@ -364,8 +373,8 @@ fun QuickAdd(
             }
         }
     }
-    Column(modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 Text(
                     stringResource(R.string.pl_quick_in, listName), style = MaterialTheme.typography.labelMedium,
@@ -400,6 +409,8 @@ fun QuickAdd(
                     Icon(Icons.Rounded.Close, stringResource(R.string.pl_due_none), Modifier.size(14.dp), tint = palette.secondary)
                 }
             }
+            if (device != null) Text(stringResource(if (device == PC_TAG) R.string.device_pc else R.string.device_phone),
+                Modifier.padding(start = 8.dp), color = palette.accent, style = MaterialTheme.typography.labelMedium)
             if (target.myDay) {
                 Spacer(Modifier.width(6.dp))
                 Icon(Icons.Rounded.WbSunny, stringResource(R.string.pl_my_day), tint = palette.accent, modifier = Modifier.size(18.dp))
@@ -407,7 +418,7 @@ fun QuickAdd(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
-                text, { onText(it); if (it.isNotBlank()) needsTitle = false },
+                text, { onText(it); if (it.isNotBlank()) needsTitle = false else literal = false },
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge,
                 cursorBrush = SolidColor(palette.accent),
@@ -420,7 +431,7 @@ fun QuickAdd(
                     inner()
                 },
             )
-            IconButton(send) {
+            IconButton(send, modifier = Modifier.background(palette.accent.copy(alpha = 0.14f), CircleShape)) {
                 Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.pl_add), tint = palette.accent)
             }
         }
@@ -432,6 +443,18 @@ fun QuickAdd(
             val morning = TaskViews.tomorrow(now, TaskPrefs.MORNING_HOUR)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (capture.title != text.trim()) {
+                    val preview = listOfNotNull(capture.date?.let { words.day(it) }, capture.time) + capture.tags.map {
+                        when (it) {
+                            PC_TAG -> stringResource(R.string.device_pc)
+                            PHONE_TAG -> stringResource(R.string.device_phone)
+                            else -> "#$it"
+                        }
+                    }
+                    androidx.compose.material3.FilterChip(!literal, { literal = !literal },
+                        { Text(if (literal) stringResource(R.string.task_detect) else preview.joinToString(" · ", limit = 4)) },
+                        trailingIcon = if (literal) null else ({ Icon(Icons.Rounded.Close, stringResource(R.string.task_plain), Modifier.size(16.dp)) }))
+                }
                 listOfNotNull(
                     later?.let { R.string.pl_remind_later to it },
                     evening?.let { R.string.pl_remind_evening to it },

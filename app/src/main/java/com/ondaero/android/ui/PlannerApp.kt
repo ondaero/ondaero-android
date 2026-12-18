@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -155,6 +157,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         welcome = Onboarding.Stage.Code(Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint,
             setup = false, emailSignin = false, cloud = ticket.cloud), invited = true)
     }
+    var deviceFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var openList by rememberSaveable { mutableStateOf<String?>(null) }
     var calendarDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
@@ -256,11 +259,13 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val ime = WindowInsets.isImeVisible
     val planner = tab != PlannerTabs.DEVICES && over != "settings" && over != "more" && over != "search"
+    var dockHeight by remember { mutableIntStateOf(0) }
+    val dockInset = with(LocalDensity.current) { dockHeight.toDp() }
     val padding = PaddingValues(
         start = safe.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
         end = safe.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
         top = safe.calculateTopPadding() + 8.dp,
-        bottom = safe.calculateBottomPadding() + if (planner) 214.dp else 104.dp,
+        bottom = if (dockHeight > 0) dockInset + 12.dp else safe.calculateBottomPadding() + if (planner) 214.dp else 104.dp,
     )
 
     BackHandler(over != null) { over = null }
@@ -290,8 +295,10 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         return
     }
 
+    PlannerTheme(planner || over == "search" || opened != null) {
     Box(Modifier.fillMaxSize()) {
-        Backdrop(depth = tab.toFloat(), lift = {
+        if (LocalTaskSurface.current) Box(Modifier.fillMaxSize().background(LocalPalette.current.ground))
+        else Backdrop(depth = tab.toFloat(), lift = {
             val list = states[tab]
             list.firstVisibleItemIndex * 600f + list.firstVisibleItemScrollOffset
         })
@@ -312,7 +319,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                 }
                 else -> when (shown) {
                     PlannerTabs.TODAY -> TodayScreen(states[0], padding, act) { over = "next7" }
-                    PlannerTabs.LISTS -> ListsScreen(states[1], padding, act, openList) { openList = it }
+                    PlannerTabs.LISTS -> ListsScreen(states[1], padding, act, openList, deviceFilter, { deviceFilter = it }, { connect() }) { openList = it }
                     PlannerTabs.CALENDAR -> CalendarScreen(states[2], padding, act, LocalDate.parse(calendarDay)) {
                         calendarDay = it.toString()
                     }
@@ -331,8 +338,8 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
 
         JoinPrompt()
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding()
-            .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { dockHeight = it.height }.imePadding()
+            .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp, vertical = 8.dp)) {
             val entry = undos.current
             AnimatedVisibility(entry != null, enter = slideInVertically { it } + fadeIn(), exit = fadeOut()) {
                 val shown = entry?.item
@@ -363,7 +370,8 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                     style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.secondary)
             }
             if (planner) {
-                QuickAdd(target, lists, captureDraft, { captureDraft = it }, words, focus, retarget = { target = it }, added = { task ->
+                QuickAdd(target, lists, captureDraft, { captureDraft = it }, words, focus,
+                    device = deviceFilter.takeIf { tab == PlannerTabs.LISTS && openList == "all-tasks" && over == null }, retarget = { target = it }, added = { task ->
                     val name = lists.firstOrNull { it.id == task.listId }?.name ?: lists.firstOrNull { it.default }?.name
                         ?: context.getString(R.string.pl_default_list)
                     val standalone = Sync.standalonePlan(task)
@@ -379,7 +387,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                         Icons.Rounded.WbSunny to stringResource(R.string.pl_tab_today),
                         Icons.AutoMirrored.Rounded.List to stringResource(R.string.pl_tab_lists),
                         Icons.Rounded.CalendarMonth to stringResource(R.string.pl_tab_calendar),
-                        Icons.Rounded.Devices to stringResource(R.string.pl_tab_devices),
+                        Icons.Rounded.Devices to stringResource(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400) R.string.task_link_short else R.string.pl_tab_devices),
                     ),
                     tab,
                     { index ->
@@ -398,6 +406,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         } else if (opened != null && tasks.isNotEmpty()) {
             LaunchedEffect(opened) { opened = null }
         }
+    }
     }
 }
 

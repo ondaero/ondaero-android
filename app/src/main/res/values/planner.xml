@@ -165,11 +165,11 @@
     <string name="pl_hub_refused">The hub no longer takes this phone. Pair it again in Devices.</string>
     <string name="pl_all_tasks">All tasks</string>
     <string name="pl_team_create">Create workspace</string>
-    <string name="pl_team_invite">Invite as editor</string>
-    <string name="pl_team_invite_to">Invite an editor to %1$s</string>
     <string name="pl_team_accept">Join %1$s</string>
     <string name="pl_team_failed">Hub did not confirm the request.</string>
-    <string name="pl_team_email_to">Invite by email to %1$s</string>
+    <string name="ws_editor">Editor</string>
+    <string name="ws_viewer">View only</string>
+    <string name="ws_empty">Create a space, then tap “Add people” on its card.</string>
     <string name="pl_team_email_title">Invite by email</string>
     <string name="pl_team_email_address">Email address</string>
     <string name="pl_team_email_queued">The Hub queued the email. Delivery is not confirmed; the code is valid for 7 days.</string>
@@ -202,4 +202,27 @@
         <item quantity="other">Its %1$d tasks move to “%2$s”.</item>
     </plurals>
     <string name="pl_move_to_column">Move to column</string>
+    <string name="device_phone">Phone</string>
+    <string name="device_pc">PC</string>
+    <string name="device_hint">On unlock · for assignees, or everyone if unassigned</string>
+    <string name="device_island">Allow Island over other apps</string>
+    <string name="task_upcoming">Upcoming</string>
+    <string name="task_finished">Completed</string>
+    <string name="task_board">Board</string>
+    <string name="task_plain">Use as plain text</string>
+    <string name="task_detect">Detect date and tags</string>
+    <string name="task_link_short">Devices</string>
+    <string name="ws_title">Shared spaces</string>
+    <string name="ws_name">Space name</string>
+    <string name="ws_people">Members · %1$d</string>
+    <string name="ws_owner">Owner</string>
+    <string name="ws_contacts">From other spaces</string>
+    <string name="ws_add">Add people</string>
+    <string name="ws_link">Invite via link or QR code</string>
+    <string name="ws_send">Send invitation</string>
+    <string name="ws_sent">Invitation sent</string>
+    <string name="ws_connect">Create shared lists and invite people.</string>
+    <string name="ws_offline">Reconnect to the hub to manage spaces.</string>
+    <string name="ws_old">This hub does not support shared spaces.</string>
+    <string name="ws_no_contacts">This hub only supports invitations to people from other spaces. No contacts available.</string>
 </resources>

@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun InvitePersonDialog(spaces: List<Sync.Space>, preset: String? = null, dismiss: () -> Unit) {
+fun InvitePersonDialog(spaces: List<Sync.Space>, preset: String? = null, initialViewer: Boolean = false, dismiss: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val clipboard = LocalClipboardManager.current
@@ -60,7 +60,7 @@ fun InvitePersonDialog(spaces: List<Sync.Space>, preset: String? = null, dismiss
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var space by remember { mutableStateOf(preset) }
-    var viewer by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf(initialViewer) }
     var pending by remember { mutableStateOf<String?>(null) }
     var made by remember { mutableStateOf<Onboarding.PersonInvite?>(null) }
     var sentTo by remember { mutableStateOf<String?>(null) }
@@ -123,7 +123,7 @@ fun InvitePersonDialog(spaces: List<Sync.Space>, preset: String? = null, dismiss
                             FilterChip(space == null, { space = null }, label = { Text(stringResource(R.string.invite_workspace_none)) })
                             spaces.forEach { s -> FilterChip(space == s.id, { space = s.id }, label = { Text(s.name) }) }
                         }
-                        if (space != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (space != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(!viewer, { viewer = false }, label = { Text(stringResource(R.string.invite_role_editor)) })
                             FilterChip(viewer, { viewer = true }, label = { Text(stringResource(R.string.invite_role_viewer)) })
                         }
