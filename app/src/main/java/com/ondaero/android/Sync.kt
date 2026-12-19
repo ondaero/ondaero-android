@@ -833,12 +833,13 @@ object Sync {
         planDay: String? = null,
         remindAtMs: Long? = null,
         tags: List<String> = emptyList(),
+        columnId: String? = null,
     ): Task {
         val now = System.currentTimeMillis() + offsetMs
         val task = Task(
             UUID.randomUUID().toString(), title.trim(), false, now, now,
             dueMs = TaskFields.moment(dueDate, dueTime)?.plus(offsetMs), listId = listId,
-            dueDate = dueDate, dueTime = dueTime, remindAtMs = remindAtMs, tags = tags,
+            dueDate = dueDate, dueTime = dueTime, remindAtMs = remindAtMs, tags = tags, columnId = columnId,
         )
         val onTask = planMode(task).let { it == PlanMode.Local || it == PlanMode.Shared }
         val local = if (onTask) task.copy(planDay = planDay) else task
@@ -848,11 +849,14 @@ object Sync {
     }
 
     fun quickAddTask(title: String, selectedListId: String?, dueDate: String?, planDay: String?, remindAtMs: Long?,
-        dueTime: String? = null, tags: List<String> = emptyList()): Task? {
+        dueTime: String? = null, tags: List<String> = emptyList(), columnId: String? = null): Task? {
         if (title.isBlank() || !::app.isInitialized) return null
         val destination = TeamWire.captureDestination(selectedListId, _lists.value, _spaces.value, standalone()) ?: return null
+        // Recheck the exact destination after editing. Never fall back to another column or list.
+        if (columnId != null && (destination != selectedListId ||
+                !BoardColumns.acceptsTask(_lists.value.firstOrNull { it.id == destination }, _capabilities.value, columnId))) return null
         return addTask(title, destination.ifEmpty { null }, dueDate = dueDate, planDay = planDay,
-            remindAtMs = remindAtMs?.plus(offsetMs), dueTime = dueTime, tags = tags)
+            remindAtMs = remindAtMs?.plus(offsetMs), dueTime = dueTime, tags = tags, columnId = columnId)
     }
 
     /**

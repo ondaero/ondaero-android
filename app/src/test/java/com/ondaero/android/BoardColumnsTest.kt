@@ -21,6 +21,13 @@ class BoardColumnsTest {
 
     private fun list(columns: List<BoardColumn>) = Sync.TaskList("work", "Work", 0, false, 1, "home", columns)
 
+    @Test fun quickEntryRequiresALiveColumnOnASupportedBoard() {
+        assertTrue(BoardColumns.acceptsTask(list(three), on, doing.id))
+        assertFalse(BoardColumns.acceptsTask(list(listOf(todo, done)), on, doing.id))
+        assertFalse(BoardColumns.acceptsTask(list(three), null, doing.id))
+        assertFalse(BoardColumns.acceptsTask(null, on, doing.id))
+    }
+
     @Test
     fun movingAColumnKeepsItsIdAndCards() {
         val after = BoardColumns.shifted(three, doing.id, false)

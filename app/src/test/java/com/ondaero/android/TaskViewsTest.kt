@@ -57,6 +57,20 @@ class TaskViewsTest {
     ) = Sync.Task(id, id, done, id.hashCode().toLong(), 1, listId = list, dueDate = due?.toString(), dueTime = time,
         planDay = plan?.toString())
 
+    @Test fun boardStatusCombinesWithSearchAndPersonalPlanning() {
+        val cards = listOf(task("open"), task("today", plan = today),
+            task("carried", plan = today.minusDays(1)).copy(pinned = true),
+            task("closed", done = true, plan = today), task("late", due = today.minusDays(1)))
+        fun ids(status: TaskViews.Filter, showDone: Boolean, query: String = "") =
+            TaskViews.arrange(cards, today, TaskViews.Sort.Title, status, showDone, query).map { it.id }
+        assertEquals(listOf("closed"), ids(TaskViews.Filter.Completed, false))
+        assertEquals(listOf("carried", "late", "open", "today"), ids(TaskViews.Filter.Active, true))
+        assertEquals(listOf("carried", "today"), ids(TaskViews.Filter.MyDay, true))
+        assertEquals(listOf("today"), ids(TaskViews.Filter.MyDay, false, "Today"))
+        assertEquals(listOf("late"), ids(TaskViews.Filter.Late, true))
+        assertEquals(emptyList<String>(), ids(TaskViews.Filter.Completed, false, "open"))
+    }
+
     @Test fun pickOpenTasksAcrossListsWithoutDuplicatingToday() {
         val first = task("Buy coffee", list = "work")
         val second = task("Call").copy(note = "payment reminder")

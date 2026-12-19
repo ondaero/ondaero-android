@@ -6,8 +6,6 @@ package com.ondaero.android.ui
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.rounded.Close
@@ -600,10 +598,11 @@ private fun TeamControls(
         Text(stringResource(R.string.ws_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 10.dp))
         spaces.forEach { space ->
             key(space.id) {
-                var expanded by rememberSaveable { mutableStateOf(false) }
+                var expanded by rememberSaveable(space.id) { mutableStateOf(true) }
+                var showMembers by rememberSaveable(space.id) { mutableStateOf(false) }
                 val people = members.filter { it.spaceId == space.id }
                 Column {
-                    GlassRow(space.name, stringResource(R.string.ws_people, people.size),
+                    GlassRow(space.name, if (expanded) null else stringResource(R.string.ws_people, people.size),
                         leading = { IconTile(Icons.Rounded.Group, LocalPalette.current.accent) },
                         onClick = { expanded = !expanded }) {
                         if (space in managed) {
@@ -627,7 +626,13 @@ private fun TeamControls(
                         Icon(if (expanded) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             stringResource(R.string.ws_people, people.size))
                     }
-                    if (expanded) people.forEach { m ->
+                    if (!expanded) return@Column
+                    if (people.isNotEmpty()) TextButton({ showMembers = !showMembers }) {
+                        Icon(Icons.Rounded.Group, null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.ws_people, people.size), Modifier.padding(horizontal = 8.dp))
+                        Icon(if (showMembers) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+                    }
+                    if (showMembers) people.forEach { m ->
                         GlassRow(m.name, stringResource(when (m.role) {
                             "owner" -> R.string.ws_owner
                             "editor" -> R.string.invite_role_editor
@@ -919,7 +924,7 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
     var query by rememberSaveable(key) { mutableStateOf("") }
     var finding by rememberSaveable(key) { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
-    var filtersOpen by rememberSaveable(key) { mutableStateOf(false) }
+    var filtersOpen by remember(key) { mutableStateOf(false) }
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.activity.compose.BackHandler(onBack = back)
     val inside = TaskViews.inList(tasks, list, all)
@@ -942,6 +947,47 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
         else -> inside
     }
     val shown = TaskViews.arrange(subset, LocalDate.now(), sort, filter, showDone, query)
+    val filters = listOf(
+        TaskViews.Filter.All to R.string.pl_filter_all,
+        TaskViews.Filter.Active to R.string.pl_status_active,
+        TaskViews.Filter.Completed to R.string.pl_status_done,
+        TaskViews.Filter.MyDay to R.string.pl_my_day,
+        TaskViews.Filter.Late to R.string.pl_filter_late,
+        TaskViews.Filter.Dated to R.string.pl_filter_dated,
+        TaskViews.Filter.Undated to R.string.pl_filter_undated,
+    )
+    val narrowed = active != null || unassigned || filter != TaskViews.Filter.All ||
+        query.isNotBlank() || sort != TaskViews.Sort.Due || showDone != prefs.showDone
+    fun resetFilters() {
+        selectedPerson = null
+        filter = TaskViews.Filter.All
+        query = ""
+        finding = false
+        sort = TaskViews.Sort.Due
+        showDone = prefs.showDone
+    }
+    val writable = list != null && TeamWire.writableList(list, spaces, false)
+    var addTo by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    if (addTo != null && list != null) {
+        val column = list.columns.firstOrNull { it.id == addTo }
+        val available = writable && board && column != null
+        NameDialog(stringResource(R.string.pl_column_add_task), "", stringResource(R.string.pl_add),
+            cancel = { addTo = null }, label = stringResource(R.string.pl_quick_hint),
+            detail = if (available) name + " › " + column?.name else stringResource(R.string.pl_column_unavailable),
+            allowEmoji = false, canConfirm = available) { input ->
+            val id = column?.id ?: return@NameDialog
+            val parsed = captureTask(input, LocalDate.now())
+            val created = Sync.quickAddTask(parsed.title, list.id, parsed.date?.toString(), null, null,
+                parsed.time, parsed.tags, columnId = id)
+            if (created != null) {
+                addTo = null
+                resetFilters()
+                act.offer(context.getString(R.string.pl_capture_pending, column.name)) {
+                    Sync.tasks.value.firstOrNull { it.id == created.id }?.let { Sync.deleteTask(it) }
+                }
+            }
+        }
+    }
     var people by remember(key) { mutableStateOf(false) }
     if (people && list != null && shared != null) BoardPeople(list, shared) { people = false }
     val layouts = remember(context) { context.getSharedPreferences("task_layouts", 0) }
@@ -973,40 +1019,52 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
         item(key = "tools") {
             Column {
                 if (shared != null) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(shared.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall, color = palette.secondary)
                         TextButton({ people = true }) {
                             Icon(Icons.Rounded.Group, null, Modifier.size(18.dp))
-                            Text(stringResource(R.string.board_people), Modifier.padding(start = 6.dp))
+                            Text(stringResource(R.string.board_people) + " · " + roster.size,
+                                Modifier.padding(start = 6.dp), maxLines = 1)
                         }
-                        assignees.forEach { person ->
-                            val selected = active?.personId == person.personId
-                            Box(Modifier.size(48.dp).clip(CircleShape)
-                                .background(if (selected) palette.accent.copy(alpha = 0.22f) else Color.Transparent)
-                                .toggleable(selected, role = Role.Checkbox) { selectedPerson = if (it) person.personId else null }
-                                .semantics { contentDescription = person.name },
-                                contentAlignment = Alignment.Center) {
-                                Avatar(person.name, person.personId, if (selected) 38 else 32)
-                            }
+                    }
+                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        item {
+                            FilterChip(active == null && !unassigned, { selectedPerson = null },
+                                { Text(stringResource(R.string.pl_filter_all)) }, shape = CircleShape)
                         }
-                        if (unassigned || inside.any { it.assigneeIds.isEmpty() }) {
+                        item {
                             FilterChip(unassigned, { selectedPerson = if (unassigned) null else "" },
                                 { Text(stringResource(R.string.scope_unassigned)) }, shape = CircleShape)
                         }
-                    }
-                    if (active != null || unassigned) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text((active?.name ?: stringResource(R.string.scope_unassigned)) + " · " + shown.size, Modifier.weight(1f), color = palette.accent)
-                        TextButton({ selectedPerson = null }) { Text(stringResource(R.string.pl_reset_filter)) }
+                        items(assignees, key = { it.personId }) { person ->
+                            val selected = active?.personId == person.personId
+                            FilterChip(selected, { selectedPerson = if (selected) null else person.personId },
+                                { Text(person.name, Modifier.widthIn(max = 152.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Avatar(person.name, person.personId, 24) }, shape = CircleShape)
+                        }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        TextButton({ filtersOpen = true }) {
+                            Icon(Icons.Rounded.FilterList, null, Modifier.size(18.dp))
+                            Text(stringResource(if (filter == TaskViews.Filter.All) R.string.pl_filters
+                                else filters.first { it.first == filter }.second), Modifier.padding(start = 6.dp),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(filtersOpen, { filtersOpen = false }) {
+                            filters.forEach { (value, label) ->
+                                DropdownMenuItem({ Text(stringResource(label)) }, onClick = {
+                                    filter = value
+                                    filtersOpen = false
+                                }, trailingIcon = if (filter == value) ({ Icon(Icons.Rounded.Check, null) }) else null)
+                            }
+                        }
+                    }
                     IconButton({ finding = !finding; if (!finding) query = "" }) {
                         Icon(Icons.Rounded.Search, stringResource(R.string.pl_search), tint = if (finding) palette.accent else palette.text)
-                    }
-                    IconButton({ filtersOpen = !filtersOpen }) {
-                        Icon(Icons.Rounded.FilterList, stringResource(R.string.pl_filters),
-                            tint = if (filtersOpen || filter != TaskViews.Filter.All) palette.accent else palette.text)
                     }
                     Box {
                         IconButton({ sorting = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.pl_sort)) }
@@ -1018,8 +1076,9 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconButton({ showDone = !showDone }) {
+                    val completionFixed = filter == TaskViews.Filter.Completed || filter == TaskViews.Filter.Active ||
+                        filter == TaskViews.Filter.MyDay || filter == TaskViews.Filter.Late
+                    if (!completionFixed) IconButton({ showDone = !showDone }) {
                         Icon(Icons.Rounded.Check, stringResource(if (showDone) R.string.pl_hide_done else R.string.pl_show_done),
                             tint = if (showDone) palette.accent else palette.secondary)
                     }
@@ -1030,16 +1089,11 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
                         placeholder = { Text(stringResource(R.string.pl_search)) })
                     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 }
-                if (finding || filter != TaskViews.Filter.All || sort != TaskViews.Sort.Due || filtersOpen) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    listOf(TaskViews.Filter.All to R.string.pl_filter_all, TaskViews.Filter.Dated to R.string.pl_filter_dated,
-                        TaskViews.Filter.Undated to R.string.pl_filter_undated, TaskViews.Filter.Late to R.string.pl_filter_late,
-                    ).forEach { (f, label) -> FilterChip(filter == f, { filter = f }, { Text(stringResource(label)) }) }
-                    if (filter != TaskViews.Filter.All || query.isNotEmpty() || sort != TaskViews.Sort.Due) {
-                        TextButton({ filter = TaskViews.Filter.All; query = ""; sort = TaskViews.Sort.Due }) {
-                            Text(stringResource(R.string.pl_reset_filter))
-                        }
-                    }
+                if (narrowed) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val who = active?.name ?: if (unassigned) stringResource(R.string.scope_unassigned) else name
+                    Text("$who · ${shown.size}/${inside.size}", Modifier.weight(1f), color = palette.accent,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    TextButton(onClick = { resetFilters() }) { Text(stringResource(R.string.pl_reset_filter)) }
                 }
             }
         }
@@ -1068,7 +1122,8 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
             }
             board && asBoard && list != null -> {
                 item(key = "board:${list.id}") {
-                    BoardStrip(list, inside, shown, lists, words, act, Modifier.fillParentMaxHeight(0.86f))
+                    BoardStrip(list, inside, shown, lists, words, act, Modifier.fillParentMaxHeight(0.86f),
+                        add = if (writable) ({ addTo = it }) else null)
                 }
             }
             inside.isEmpty() -> item(key = "empty") {
@@ -1087,6 +1142,7 @@ private fun ListPage(list: Sync.TaskList?, all: List<Sync.TaskList>, padding: Pa
 private fun BoardStrip(
     list: Sync.TaskList, inside: List<Sync.Task>, shown: List<Sync.Task>,
     lists: List<Sync.TaskList>, words: Words, act: PlannerActions, modifier: Modifier,
+    add: ((String) -> Unit)?,
 ) {
     val palette = LocalPalette.current
     val groups = BoardColumns.group(shown, list.columns)
@@ -1136,10 +1192,16 @@ private fun BoardStrip(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val dot = when (index % 3) { 0 -> palette.accent; 1 -> Color(0xFFE7A23F); else -> palette.good }
                             Box(Modifier.padding(start = 4.dp).size(9.dp).background(dot, CircleShape))
-                            ColumnHeader(list, column, inside) { follow = column.id }
+                            ColumnHeader(list, column, inside, cards.size) { follow = column.id }
+                        }
+                        if (add != null) TextButton(onClick = { add(column.id) }, modifier = Modifier.fillMaxWidth()
+                            .padding(bottom = 8.dp).background(palette.accent.copy(alpha = 0.10f), RoundedCornerShape(12.dp))) {
+                            Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
+                            Text(stringResource(R.string.pl_column_add_task), Modifier.padding(start = 6.dp))
                         }
                         if (cards.isEmpty()) {
-                            Text(stringResource(R.string.pl_column_empty), style = MaterialTheme.typography.bodySmall,
+                            val hidden = BoardColumns.tasksIn(inside, list.columns, column.id).isNotEmpty()
+                            Text(stringResource(if (hidden) R.string.pl_nothing_found else R.string.pl_column_empty), style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondary, modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
                         } else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(cards, key = { it.id }) { task ->
@@ -1399,14 +1461,14 @@ private fun EventLine(time: String?, title: String, color: Color) {
 private fun NameDialog(
     title: String, start: String, confirm: String, cancel: () -> Unit,
     label: String? = null, keyboard: KeyboardType = KeyboardType.Text, secret: Boolean = false,
-    detail: String? = null, requiredName: String? = null,
+    detail: String? = null, requiredName: String? = null, allowEmoji: Boolean = true, canConfirm: Boolean = true,
     done: (String) -> Unit,
 ) {
     // A secret (a one-time code) stays in memory only, never in the saved instance state.
     var text by if (secret) remember { mutableStateOf(start) } else rememberSaveable { mutableStateOf(start) }
     val focus = remember { FocusRequester() }
     val invalid = keyboard == KeyboardType.Email && !Onboarding.optionalEmailOk(text)
-    val ready = text.isNotBlank() && !invalid && (requiredName == null || text == requiredName)
+    val ready = canConfirm && text.isNotBlank() && !invalid && (requiredName == null || text == requiredName)
     androidx.compose.material3.AlertDialog(
         onDismissRequest = cancel,
         title = { Text(title) },
@@ -1414,7 +1476,7 @@ private fun NameDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium,
                     color = if (requiredName == null) LocalPalette.current.secondary else LocalPalette.current.danger)
-                if (!secret && keyboard == KeyboardType.Text && requiredName == null) {
+                if (allowEmoji && !secret && keyboard == KeyboardType.Text && requiredName == null) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         val symbols = ListLabel.symbols
                         symbols.forEach { symbol ->
@@ -1534,7 +1596,7 @@ private fun ListMenu(
  * move and says where they go.
  */
 @Composable
-private fun ColumnHeader(list: Sync.TaskList, column: BoardColumn, listTasks: List<Sync.Task>, moved: () -> Unit) {
+private fun ColumnHeader(list: Sync.TaskList, column: BoardColumn, listTasks: List<Sync.Task>, visibleCount: Int, moved: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val spaces by Sync.spaces.collectAsStateWithLifecycle()
@@ -1552,7 +1614,7 @@ private fun ColumnHeader(list: Sync.TaskList, column: BoardColumn, listTasks: Li
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(column.name, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${inColumn.count { !it.done }}", style = MaterialTheme.typography.labelLarge, color = palette.secondary)
+            Text(visibleCount.toString(), style = MaterialTheme.typography.labelLarge, color = palette.secondary)
             if (writable) {
                 IconButton({ menu = true }) {
                     Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.pl_column_actions, column.name))

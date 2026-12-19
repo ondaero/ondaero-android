@@ -245,4 +245,8 @@
     <string name="scope_invite_board">Пригласить на доску</string>
     <string name="pl_setup_columns">Создать колонки</string>
     <string name="pl_initial_columns">Сделать|В работе|Готово</string>
+    <string name="pl_status_active">Активные</string>
+    <string name="pl_status_done">Выполненные</string>
+    <string name="pl_column_add_task">Добавить задачу</string>
+    <string name="pl_column_unavailable">Колонка недоступна. Черновик сохранён в этом окне.</string>
 </resources>

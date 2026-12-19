@@ -39,6 +39,9 @@ object BoardColumns {
     fun shown(list: Sync.TaskList?, capabilities: TeamCapabilities?): Boolean =
         capabilities?.boardColumns == true && list != null && list.columns.isNotEmpty()
 
+    fun acceptsTask(list: Sync.TaskList?, capabilities: TeamCapabilities?, columnId: String): Boolean =
+        shown(list, capabilities) && list?.columns?.any { it.id == columnId } == true
+
     /** Whether "Add column" is offered (the hub keeps columns; the list is not full). */
     fun canAdd(list: Sync.TaskList, capabilities: TeamCapabilities?): Boolean =
         capabilities?.boardColumns == true && list.id.isNotEmpty() && list.columns.size < COLUMNS_MAX

@@ -245,4 +245,8 @@
     <string name="scope_invite_board">Запросити на дошку</string>
     <string name="pl_setup_columns">Створити колонки</string>
     <string name="pl_initial_columns">Зробити|У роботі|Готово</string>
+    <string name="pl_status_active">Активні</string>
+    <string name="pl_status_done">Виконані</string>
+    <string name="pl_column_add_task">Додати завдання</string>
+    <string name="pl_column_unavailable">Стовпець недоступний. Чернетка залишилась у цьому вікні.</string>
 </resources>

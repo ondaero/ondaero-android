@@ -243,4 +243,8 @@
     <string name="scope_invite_board">Invite to board</string>
     <string name="pl_setup_columns">Set up columns</string>
     <string name="pl_initial_columns">To do|In progress|Done</string>
+    <string name="pl_status_active">Active</string>
+    <string name="pl_status_done">Completed</string>
+    <string name="pl_column_add_task">Add task</string>
+    <string name="pl_column_unavailable">Column unavailable. Your draft is still here.</string>
 </resources>

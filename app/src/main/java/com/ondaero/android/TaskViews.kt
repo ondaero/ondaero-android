@@ -92,7 +92,7 @@ object TaskViews {
 
     enum class Sort { Due, Added, Title }
 
-    enum class Filter { All, Dated, Undated, Late }
+    enum class Filter { All, Dated, Undated, Late, Active, Completed, MyDay }
 
     fun arrange(
         tasks: List<Sync.Task>,
@@ -103,8 +103,12 @@ object TaskViews {
         query: String,
     ): List<Sync.Task> {
         val words = query.trim().lowercase()
-        return tasks.filter { task ->
-            (showDone || !task.done) && when (filter) {
+        val source = if (filter == Filter.MyDay) myDay(tasks, today, false) else tasks
+        return source.filter { task ->
+            (showDone || filter == Filter.Completed || !task.done) && when (filter) {
+                Filter.Active -> !task.done
+                Filter.Completed -> task.done
+                Filter.MyDay -> true
                 Filter.All -> true
                 Filter.Dated -> task.dueDate != null
                 Filter.Undated -> task.dueDate == null
