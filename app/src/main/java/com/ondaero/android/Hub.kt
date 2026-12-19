@@ -107,6 +107,22 @@ object Hub {
             ?: Settings.Global.getString(context.contentResolver, "device_name")
             ?: Build.MODEL
 
+    /**
+     * What tells the hub this phone signs in again, and is not one more: the same after the app is installed anew.
+     * Null when the system says nothing of use. Never the system's id itself, only a digest of it.
+     */
+    fun install(context: Context): String? =
+        install(runCatching { Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull())
+
+    /** [androidId]: the system's id for this app's signing key and the phone's user, 64 bits in hex. */
+    fun install(androidId: String?): String? {
+        // 9774d56d682e549c: one and the same on many phones with an old system's fault.
+        val id = androidId?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{8,16}")) && it != "9774d56d682e549c" } ?: return null
+        if (id.all { it == '0' }) return null
+        return java.security.MessageDigest.getInstance("SHA-256").digest("ondaero-install:$id".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
     fun platform(): String = "Android ${Build.VERSION.RELEASE}"
 
     /** The language of the app's words (it follows the phone's): the hub writes the account's e-mails in it. */

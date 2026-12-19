@@ -197,6 +197,7 @@ object Account {
             .put("kind", "phone")
             .put("platform", Hub.platform())
             .put("app_version", Hub.appVersion(context))
+            .putOpt("install", Hub.install(context))
             .put("tz", TimeZone.getDefault().id)
             .put("lang", Hub.language())
         if (recover) payload.put("recover", true)
@@ -342,6 +343,7 @@ object Account {
             .put("kind", "phone")
             .put("platform", Hub.platform())
             .put("app_version", Hub.appVersion(context))
+            .putOpt("install", Hub.install(context))
         val asked = runCatching {
             client.newCall(Request.Builder().url("$origin/v1/join").post(payload.toString().toRequestBody(json)).build())
                 .execute().use { it.code to it.body?.string().orEmpty() }

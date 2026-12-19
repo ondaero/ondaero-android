@@ -657,7 +657,8 @@ object Sync {
         val accepts = JSONArray(listOf("media", "find", "open", "clip", "file") +
             if (Hub.has(app, Hub.Feature.Remote)) listOf("reject", "answer", "silence", "reply") else emptyList())
         send(JSONObject().put("t", "hello").put("platform", Hub.platform())
-            .put("app_version", Hub.appVersion(app)).put("accepts", accepts))
+            .put("app_version", Hub.appVersion(app)).put("accepts", accepts)
+            .putOpt("install", Hub.install(app)))
     }
 
     /** Said again after the Remote switch changed. */

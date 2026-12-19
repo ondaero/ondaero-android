@@ -173,6 +173,7 @@ object Joining {
         .put("kind", "phone")
         .put("platform", Hub.platform())
         .put("app_version", Hub.appVersion(context))
+        .putOpt("install", Hub.install(context))
 
     /** Joins the hub of [ticket]; [step] is told each step. Blocking, up to the five minutes the owner has. */
     fun join(context: Context, ticket: Ticket, step: (Step) -> Unit) {
