@@ -24,7 +24,7 @@ object TaskPrefs {
         val start: Start = Start.Today,
         /** Where a task typed outside a list goes: a list's id, or null for the hub's default list. */
         val defaultList: String? = null,
-        val showDone: Boolean = false,
+        val showDone: Boolean = true,
         val clock: Clock = Clock.System,
         val calendarMode: CalendarMode = CalendarMode.Schedule,
         /** A reminder makes a sound (its own channel), or comes silently. */
@@ -51,7 +51,7 @@ object TaskPrefs {
         _prefs.value = Prefs(
             start = enumOr(p.getString("start", null), Start.Today),
             defaultList = p.getString("default_list", null),
-            showDone = p.getBoolean("show_done", false),
+            showDone = p.getBoolean("show_done", Prefs().showDone),
             clock = enumOr(p.getString("clock", null), Clock.System),
             calendarMode = enumOr(p.getString("calendar_mode", null), CalendarMode.Schedule),
             sound = p.getBoolean("sound", true),

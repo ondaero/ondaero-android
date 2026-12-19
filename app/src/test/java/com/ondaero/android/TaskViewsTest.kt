@@ -63,6 +63,8 @@ class TaskViewsTest {
             task("closed", done = true, plan = today), task("late", due = today.minusDays(1)))
         fun ids(status: TaskViews.Filter, showDone: Boolean, query: String = "") =
             TaskViews.arrange(cards, today, TaskViews.Sort.Title, status, showDone, query).map { it.id }
+        assertEquals(5, ids(TaskViews.Filter.All, TaskPrefs.Prefs().showDone).size)
+        assertEquals(4, ids(TaskViews.Filter.All, false).size)
         assertEquals(listOf("closed"), ids(TaskViews.Filter.Completed, false))
         assertEquals(listOf("carried", "late", "open", "today"), ids(TaskViews.Filter.Active, true))
         assertEquals(listOf("carried", "today"), ids(TaskViews.Filter.MyDay, true))
