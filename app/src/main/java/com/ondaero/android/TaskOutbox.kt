@@ -15,12 +15,14 @@ object TaskOutbox {
         server: List<Sync.Task>,
         local: List<Sync.Task>,
         pending: Map<String, Long?>,
+        writableLists: Set<String>? = null,
     ): Pair<List<Sync.Task>, Map<String, Long?>> {
         val tasks = server.associateBy { it.id }.toMutableMap()
         val mine = local.associateBy { it.id }
         val still = LinkedHashMap<String, Long?>()
         for ((id, deletedMs) in pending) {
             val theirs = tasks[id]
+            if (writableLists != null && !theirs?.listId.isNullOrEmpty() && theirs?.listId !in writableLists) continue
             if (deletedMs != null) {
                 if (theirs == null) continue
                 if (theirs.updatedMs < deletedMs) {
@@ -29,6 +31,9 @@ object TaskOutbox {
                 }
             } else {
                 val task = mine[id] ?: continue
+                // Reconnect may revoke the list or downgrade us to a viewer. Only a genuinely
+                // unassigned task may use the legacy default destination.
+                if (writableLists != null && !task.listId.isNullOrEmpty() && task.listId !in writableLists) continue
                 if (theirs == null || task.updatedMs > theirs.updatedMs) {
                     tasks[id] = task
                     still[id] = null

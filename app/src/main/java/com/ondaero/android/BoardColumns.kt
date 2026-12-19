@@ -62,6 +62,14 @@ object BoardColumns {
         return columns + BoardColumn(id, clean)
     }
 
+    /** A neighbour move by stable ID. A stale menu at either edge is harmless. */
+    fun shifted(columns: List<BoardColumn>, id: String, right: Boolean): List<BoardColumn> {
+        val from = columns.indexOfFirst { it.id == id }
+        val to = from + if (right) 1 else -1
+        if (from < 0 || to !in columns.indices) return columns
+        return columns.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
     fun renamed(columns: List<BoardColumn>, id: String, name: String): List<BoardColumn> {
         val clean = clean(name)
         if (clean.isEmpty()) return columns

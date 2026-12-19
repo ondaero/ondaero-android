@@ -1,0 +1,27 @@
+<resources>
+    <string name="pc_scan">Сканировать код ПК</string>
+    <string name="pc_scan_prompt">Наведите камеру на QR-код на компьютере</string>
+    <string name="pc_approved">Вернитесь к компьютеру, проверьте аккаунт и нажмите «Войти».</string>
+    <string name="pc_expired">Срок действия QR-кода истёк или он уже использован. Откройте новый код на ПК.</string>
+    <string name="pc_offline">Нет связи с Ondaero. Проверьте подключение и отсканируйте код ещё раз.</string>
+    <string name="pc_unauthorized">Сначала войдите в аккаунт на телефоне.</string>
+    <string name="pc_limit">Достигнут лимит устройств. Удалите ненужное устройство в настройках.</string>
+    <string name="pc_camera">Разрешите доступ к камере в настройках Android.</string>
+    <string name="pc_invalid">На ПК откройте «Аккаунт Ondaero» → «Войти с помощью телефона». Отсканируйте QR-код с этого экрана.</string>
+    <string name="pc_confirm">Войти на этом ПК?</string>
+    <string name="pc_notice">Сверьте число с экраном своего ПК. Разрешите вход, только если числа совпадают. Компьютер получит доступ к аккаунту.</string>
+    <string name="pc_allow">Разрешить вход</string>
+    <string name="pc_deny">Отклонить</string>
+    <string name="pc_ok">Вход подтверждён</string>
+    <string name="pc_invite">Показать QR для другого телефона</string>
+    <string name="pick_search">Поиск по задачам и спискам</string>
+    <string name="pick_today">Добавить на сегодня</string>
+    <string name="pick_all">Все списки</string>
+    <string name="pick_empty">Пока нечего добавлять. Создайте задачу в списке или введите её на экране «Сегодня».</string>
+    <string name="pick_none">Подходящих задач нет</string>
+    <string name="pick_reset">Сбросить фильтры</string>
+    <string name="pick_clear">Снять выбор</string>
+    <string name="pick_add">На сегодня (%1$d)</string>
+    <string name="pick_move">Перенос с %1$s</string>
+    <string name="pick_selected">Выбрано (%1$d)</string>
+</resources>

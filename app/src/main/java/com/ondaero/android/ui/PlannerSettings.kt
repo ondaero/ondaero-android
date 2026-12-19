@@ -9,40 +9,56 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -51,78 +67,158 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ondaero.android.Alarms
-import com.ondaero.android.Language
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Language
 import com.ondaero.android.Hub
+import com.ondaero.android.Language
+import com.ondaero.android.Onboarding
 import com.ondaero.android.R
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskPrefs
-import kotlinx.coroutines.delay
 
-/**
- * The app's settings: appearance and language first, then notifications, calendar, tasks, account and sync. Each
- * one changes what the app does and is kept across restarts. Pairing and the remote are in Devices; `more` opens
- * Ondaero's other settings. [atTasks] opens it on the Tasks section (the planner's gear), once: [arrived] says so,
- * and the list keeps its own place after that (a language change recreates the screen).
- */
+private enum class Section(val title: Int) {
+    Main(R.string.pl_settings), Tasks(R.string.pl_set_tasks), Calendar(R.string.pl_set_calendar),
+    Alerts(R.string.pl_set_notifications), Syncing(R.string.link_sync), Devices(R.string.devices_title),
+    Access(R.string.link_access), Look(R.string.look_title), Version(R.string.link_about),
+}
+
 @Composable
-fun PlannerSettings(padding: PaddingValues, back: () -> Unit, more: () -> Unit, ownHub: () -> Unit, atTasks: Boolean = false,
-    arrived: () -> Unit = {}) {
+internal fun SettingsPage(
+    title: String, state: LazyListState, padding: PaddingValues, back: () -> Unit,
+    content: LazyListScope.() -> Unit,
+) {
+    val direction = LocalLayoutDirection.current
+    val start = padding.calculateStartPadding(direction)
+    val end = padding.calculateEndPadding(direction)
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        Box(Modifier.padding(start = start, end = end)) { AppTopBar(title, back = back) }
+        LazyColumn(Modifier.fillMaxSize(), state,
+            contentPadding = PaddingValues(start = start, end = end, top = 8.dp, bottom = padding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(Ui.gap), content = content)
+    }
+}
+
+@Composable
+private fun Category(title: Int, icon: ImageVector, summary: String?, open: () -> Unit) {
+    val palette = LocalPalette.current
+    GlassRow(stringResource(title), summary, leading = { IconTile(icon, palette.accent) }, onClick = open) {
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+    }
+}
+
+@Composable
+fun PlannerSettings(padding: PaddingValues, back: () -> Unit, connect: (Onboarding.Stage) -> Unit) {
+    val context = LocalContext.current
+    val status by Sync.status.collectAsStateWithLifecycle()
+    val configured = Hub.configured(context)
+    var section by rememberSaveable { mutableStateOf(Section.Main) }
+    val current = when {
+        !configured && section in listOf(Section.Access, Section.Devices) -> Section.Syncing
+        else -> section
+    }
+    fun up() {
+        when (current) {
+            Section.Main -> back()
+            Section.Devices -> section = Section.Syncing
+            else -> section = Section.Main
+        }
+    }
+    BackHandler { up() }
+    val menu = rememberLazyListState()
+    PlannerTheme(current != Section.Look) {
+        val background = if (current == Section.Look) Color.Transparent else LocalPalette.current.ground
+        Box(Modifier.fillMaxSize().background(background)) {
+            key(current) {
+                val state = if (current == Section.Main) menu else rememberLazyListState()
+                when (current) {
+                    Section.Look -> LookScreen(state, padding, ::up)
+                    Section.Devices -> DevicesPage(state, padding, ::up)
+                    Section.Access -> AccessSettings(state, padding, ::up)
+                    else -> PreferencePage(current, state, padding, configured, status, ::up, connect) { section = it }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreferencePage(
+    section: Section, state: LazyListState, padding: PaddingValues, configured: Boolean, status: Sync.Status,
+    back: () -> Unit, connect: (Onboarding.Stage) -> Unit, openSection: (Section) -> Unit,
+) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
     val lists by Sync.lists.collectAsStateWithLifecycle()
-    val status by Sync.status.collectAsStateWithLifecycle()
+    val pending by Sync.pendingTaskIds.collectAsStateWithLifecycle()
     val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
     val look = LocalLook.current
     var showAssistant by remember { mutableStateOf(false) }
-    if (showAssistant && capabilities?.assistantChat == true) AssistantChatSheet { showAssistant = false }
+    val assistant = configured && status == Sync.Status.Online && capabilities?.assistantChat == true
+    if (showAssistant && assistant) AssistantChatSheet { showAssistant = false }
     var resumed by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         resumed++
         onPauseOrDispose { }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumed++ }
-    BackHandler(onBack = back)
+    val allowed = remember(resumed) { context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true }
     val change = { how: (TaskPrefs.Prefs) -> TaskPrefs.Prefs -> TaskPrefs.change(context, how) }
-    val state = rememberLazyListState()
-    // The Tasks title's place: the top bar, Appearance (title, card), the assistant's button if any, Notifications
-    // and Calendar (title, card each).
-    val tasksAt = 3 + (if (capabilities?.assistantChat == true) 1 else 0) + 4
-    LaunchedEffect(atTasks) {
-        if (atTasks) {
-            state.scrollToItem(tasksAt)
-            arrived()
-        }
+    val calendars = listOf(stringResource(R.string.pl_cal_schedule), stringResource(R.string.pl_cal_day),
+        stringResource(R.string.pl_cal_3days), stringResource(R.string.pl_cal_week))
+    val starts = listOf(stringResource(R.string.pl_tab_today), stringResource(R.string.pl_tab_lists),
+        stringResource(R.string.pl_tab_calendar))
+    val syncSummary = when {
+        !configured -> stringResource(R.string.ob_local)
+        status == Sync.Status.Off -> stringResource(R.string.link_stopped)
+        status != Sync.Status.Online -> stringResource(if (status == Sync.Status.Refused) R.string.shade_refused else R.string.shade_connecting)
+        pending.isNotEmpty() -> stringResource(R.string.pl_sync_waiting, pending.size)
+        else -> stringResource(R.string.pl_sync_done)
     }
-    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
-        item { AppTopBar(stringResource(R.string.pl_settings), back = back) }
-
-        // The window's look and its language, together and first.
-        item { SectionTitle(stringResource(R.string.pl_set_look)) }
-        item {
-            GlassCard(rows = true) {
-              CardBlock {
-                Label(stringResource(R.string.look_theme))
-                Segmented(listOf(stringResource(R.string.pl_theme_system), stringResource(R.string.pl_theme_light), stringResource(R.string.pl_theme_dark)), look.theme.ordinal) { i ->
-                    LookStore.update(context) { it.copy(theme = ThemeMode.entries[i]) }
+    SettingsPage(stringResource(section.title), state, padding, back) {
+        if (section == Section.Main && configured && Hub.isCloud(context) && Hub.role(context) == "owner") {
+            item(key = "scan-pc") { PcLoginButton() }
+        }
+        if (section == Section.Main) {
+            item {
+                GlassCard(rows = true) {
+                    Category(R.string.pl_set_sync, Icons.Rounded.Cloud, syncSummary) { openSection(Section.Syncing) }
+                    if (configured) Category(R.string.link_access, Icons.Rounded.Devices, Hub.name(context)) {
+                        openSection(Section.Access)
+                    }
                 }
-              }
-                LanguageRow()
+            }
+            item {
+                GlassCard(rows = true) {
+                    Category(R.string.pl_set_tasks, Icons.Rounded.CheckCircleOutline,
+                        stringResource(R.string.link_start, starts[prefs.start.ordinal])) { openSection(Section.Tasks) }
+                    Category(R.string.pl_set_calendar, Icons.Rounded.CalendarMonth, calendars[prefs.calendarMode.ordinal]) {
+                        openSection(Section.Calendar)
+                    }
+                    Category(R.string.pl_set_notifications, Icons.Rounded.Notifications,
+                        stringResource(if (allowed) R.string.pl_set_notif_on else R.string.pl_set_notif_off)) {
+                        openSection(Section.Alerts)
+                    }
+                }
+            }
+            item {
+                GlassCard(rows = true) {
+                    Category(R.string.look_title, Icons.Rounded.Palette, stringResource(look.theme.label)) { openSection(Section.Look) }
+                    LanguageRow()
+                    Category(R.string.link_about, Icons.Rounded.Info, Hub.appVersion(context)) { openSection(Section.Version) }
+                }
+            }
+            if (assistant) item {
+                GlassButton(stringResource(R.string.assistant_chat_title), modifier = Modifier.fillMaxWidth()) { showAssistant = true }
             }
         }
-
-        // Only a hub that says it has the chat: an older one drops the requests without a word.
-        if (capabilities?.assistantChat == true) item {
-            GlassButton(stringResource(R.string.assistant_chat_title), modifier = Modifier.fillMaxWidth()) { showAssistant = true }
+        if (section == Section.Version) item { UpdateCard() }
+        if (section == Section.Syncing) {
+            item { LinkPanel(configured, status, connect, manage = { openSection(Section.Devices) }) }
+            if (configured && (pending.isNotEmpty() || status == Sync.Status.Online)) item {
+                val text = if (pending.isNotEmpty()) stringResource(R.string.pl_sync_waiting, pending.size) else syncSummary
+                Text(text, modifier = Modifier.rowInset(), style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
+            }
         }
-        item { SectionTitle(stringResource(R.string.pl_set_notifications)) }
-        item {
-            val manager = remember(resumed) { context.getSystemService(NotificationManager::class.java) }
-            val allowed = remember(resumed) { manager?.areNotificationsEnabled() == true }
+        if (section == Section.Alerts) item {
             val exact = remember(resumed) { Alarms.exact(context) }
             var testResult by remember(allowed) { mutableStateOf<Int?>(null) }
             GlassCard(rows = true) {
@@ -140,10 +236,10 @@ fun PlannerSettings(padding: PaddingValues, back: () -> Unit, more: () -> Unit, 
                         }) { Text(stringResource(R.string.pl_a11y_open_app_notifications)) }
                     }
                 }
-                Line(stringResource(R.string.pl_set_sound), { change { it.copy(sound = !prefs.sound) } }) {
+                if (allowed) Line(stringResource(R.string.pl_set_sound), { change { it.copy(sound = !prefs.sound) } }) {
                     Switch(prefs.sound, { on -> change { it.copy(sound = on) } })
                 }
-                if (!exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CardBlock {
+                if (allowed && !exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CardBlock {
                     Text(stringResource(R.string.pl_set_exact_off), color = palette.secondary,
                         style = MaterialTheme.typography.bodyMedium)
                     TextButton({
@@ -151,118 +247,68 @@ fun PlannerSettings(padding: PaddingValues, back: () -> Unit, more: () -> Unit, 
                             .setData(android.net.Uri.parse("package:" + context.packageName)))
                     }) { Text(stringResource(R.string.pl_a11y_open_exact_alarms)) }
                 }
+                if (allowed) CardBlock {
+                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        val submitted = Alarms.show(context, "test-" + System.currentTimeMillis(),
+                            context.getString(R.string.pl_test_title), context.getString(R.string.pl_test_text))
+                        testResult = if (submitted) R.string.pl_a11y_test_submitted else R.string.pl_a11y_test_failed
+                    }) { Text(stringResource(R.string.pl_set_test)) }
+                    testResult?.let { result ->
+                        Text(stringResource(result), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall, color = palette.secondary)
+                    }
+                }
+            }
+        }
+
+        if (section == Section.Calendar) item {
+            GlassCard(rows = true) {
                 CardBlock {
-                TextButton(modifier = Modifier.fillMaxWidth(), enabled = allowed, onClick = {
-                    val submitted = Alarms.show(context, "test-" + System.currentTimeMillis(),
-                        context.getString(R.string.pl_test_title), context.getString(R.string.pl_test_text))
-                    testResult = if (submitted) R.string.pl_a11y_test_submitted else R.string.pl_a11y_test_failed
-                }) { Text(stringResource(R.string.pl_set_test)) }
-                if (!allowed) {
-                    Text(stringResource(R.string.pl_a11y_enable_notifications_for_test),
-                        style = MaterialTheme.typography.bodySmall, color = palette.secondary)
-                }
-                testResult?.let { result ->
-                    Text(stringResource(result), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodySmall, color = palette.secondary)
-                }
+                    Label(stringResource(R.string.pl_set_clock))
+                    PlannerSegments(listOf(stringResource(R.string.pl_clock_system), "24 h", "12 h"), prefs.clock.ordinal) { i ->
+                        change { it.copy(clock = TaskPrefs.Clock.entries[i]) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Label(stringResource(R.string.pl_set_cal_mode))
+                    CalendarModes(prefs.calendarMode) { mode -> change { it.copy(calendarMode = mode) } }
                 }
             }
         }
 
-        item { SectionTitle(stringResource(R.string.pl_set_calendar)) }
-        item {
+        if (section == Section.Tasks) item {
             GlassCard(rows = true) {
-              CardBlock {
-                Label(stringResource(R.string.pl_set_clock))
-                Segmented(listOf(stringResource(R.string.pl_clock_system), "24 h", "12 h"), prefs.clock.ordinal) { i ->
-                    change { it.copy(clock = TaskPrefs.Clock.entries[i]) }
-                }
-                Spacer(Modifier.height(12.dp))
-                Label(stringResource(R.string.pl_set_cal_mode))
-                Segmented(listOf(stringResource(R.string.pl_cal_schedule), stringResource(R.string.pl_cal_day),
-                    stringResource(R.string.pl_cal_3days), stringResource(R.string.pl_cal_week)), prefs.calendarMode.ordinal) { i ->
-                    change { it.copy(calendarMode = TaskPrefs.CalendarMode.entries[i]) }
-                }
-            }
-              }
-        }
-
-        item(key = "tasks") { SectionTitle(stringResource(R.string.pl_set_tasks)) }
-        item {
-            GlassCard(rows = true) {
-              CardBlock {
-                Label(stringResource(R.string.pl_set_start))
-                Segmented(listOf(stringResource(R.string.pl_tab_today), stringResource(R.string.pl_tab_lists),
-                    stringResource(R.string.pl_tab_calendar)), prefs.start.ordinal) { i ->
-                    change { it.copy(start = TaskPrefs.Start.entries[i]) }
-                }
-                Spacer(Modifier.height(12.dp))
-                var open by remember { mutableStateOf(false) }
-                val name = lists.firstOrNull { it.id == prefs.defaultList }?.name ?: lists.firstOrNull { it.default }?.name
-                    ?: stringResource(R.string.pl_default_list)
-                Column(Modifier.fillMaxWidth()) {
-                    Label(stringResource(R.string.pl_set_default_list))
-                    Box(Modifier.fillMaxWidth()) {
-                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = { open = true }, enabled = lists.isNotEmpty()) {
-                            Text(if (lists.isEmpty()) stringResource(R.string.pl_a11y_no_lists) else name)
-                        }
-                        DropdownMenu(open, { open = false }) {
-                            lists.forEach { list ->
-                                DropdownMenuItem({ Text(list.name) }, onClick = {
-                                    open = false
-                                    change { it.copy(defaultList = if (list.default) null else list.id) }
-                                })
+                CardBlock {
+                    Label(stringResource(R.string.pl_set_start))
+                    PlannerSegments(starts, prefs.start.ordinal) { i ->
+                        change { it.copy(start = TaskPrefs.Start.entries[i]) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    var open by remember { mutableStateOf(false) }
+                    val name = lists.firstOrNull { it.id == prefs.defaultList }?.name ?: lists.firstOrNull { it.default }?.name
+                        ?: stringResource(R.string.pl_default_list)
+                    if (lists.isNotEmpty()) Column(Modifier.fillMaxWidth()) {
+                        Label(stringResource(R.string.pl_set_default_list))
+                        Box(Modifier.fillMaxWidth()) {
+                            TextButton(modifier = Modifier.fillMaxWidth(), onClick = { open = true }) {
+                                Text(name)
+                                Icon(Icons.Rounded.ArrowDropDown, null)
+                            }
+                            DropdownMenu(open, { open = false }) {
+                                lists.forEach { list ->
+                                    DropdownMenuItem({ Text(list.name) }, onClick = {
+                                        open = false
+                                        change { it.copy(defaultList = if (list.default) null else list.id) }
+                                    })
+                                }
                             }
                         }
                     }
                 }
-              }
                 Line(stringResource(R.string.pl_set_show_done), { change { it.copy(showDone = !prefs.showDone) } }) {
                     Switch(prefs.showDone, { on -> change { it.copy(showDone = on) } })
                 }
                 Line(stringResource(R.string.pl_set_evening)) {
                     Hours(prefs.eveningHour, 17..22) { h -> change { it.copy(eveningHour = h) } }
-                }
-            }
-        }
-
-        item { SectionTitle(stringResource(R.string.pl_set_sync)) }
-        item {
-            var waiting by remember { mutableIntStateOf(Sync.pending()) }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    waiting = Sync.pending()
-                    delay(1500)
-                }
-            }
-            GlassCard(rows = true) {
-              CardBlock {
-                val configured = Hub.configured(context)
-                val (text, color) = when {
-                    !configured -> stringResource(R.string.pl_sync_local) to palette.secondary
-                    status == Sync.Status.Online && waiting == 0 -> stringResource(R.string.pl_sync_done) to palette.good
-                    status == Sync.Status.Online -> stringResource(R.string.pl_sync_waiting, waiting) to palette.secondary
-                    else -> stringResource(R.string.pl_sync_error) to palette.danger
-                }
-                StatusPill(text, color)
-                if (!configured) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.pl_set_sync_none), style = MaterialTheme.typography.bodyMedium,
-                        color = palette.secondary)
-                    GlassButton(stringResource(R.string.own_hub_connect), modifier = Modifier.fillMaxWidth(),
-                        prominent = true, onClick = ownHub)
-                } else if (status != Sync.Status.Online) {
-                    if (waiting > 0) Text(stringResource(R.string.pl_sync_waiting, waiting), color = palette.secondary)
-                    TextButton({ Sync.restart(context) }) { Text(stringResource(R.string.pl_sync_retry)) }
-                }
-            }
-              }
-        }
-
-        item {
-            GlassCard(rows = true) {
-                GlassRow(stringResource(R.string.pl_more_settings), onClick = more) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
                 }
             }
         }

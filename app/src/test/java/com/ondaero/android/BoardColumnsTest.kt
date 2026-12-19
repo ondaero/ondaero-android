@@ -22,6 +22,18 @@ class BoardColumnsTest {
     private fun list(columns: List<BoardColumn>) = Sync.TaskList("work", "Work", 0, false, 1, "home", columns)
 
     @Test
+    fun movingAColumnKeepsItsIdAndCards() {
+        val after = BoardColumns.shifted(three, doing.id, false)
+        assertEquals(listOf(doing, todo, done), after)
+        val cards = listOf(task("1", "todo"), task("2", "doing"))
+        assertEquals(listOf("2", "1"), BoardColumns.group(cards, after).flatMap { it.second }.map { it.id })
+        assertEquals(three, BoardColumns.shifted(after, doing.id, true))
+        assertEquals(three, BoardColumns.shifted(three, "missing", true))
+        assertEquals(three, BoardColumns.shifted(three, done.id, true))
+        assertEquals(three, BoardColumns.shifted(three, todo.id, false))
+    }
+
+    @Test
     fun theCapabilityIsReadAndKept() {
         assertTrue(TeamCapabilities.of(JSONObject().put("board_columns", true)).boardColumns)
         assertFalse(TeamCapabilities.of(JSONObject().put("team", true)).boardColumns)

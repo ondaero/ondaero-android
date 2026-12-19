@@ -81,6 +81,11 @@ class LinkService : Service() {
             Sync.shared.collect { shared -> shared.look?.let { LookStore.take(this@LinkService, it) } }
         }
         Sync.start(this)
+        scope.launch {
+            combine(Sync.status, Sync.devices) { status, devices ->
+                RemoteAccess.computers(status, devices, Sync.me).isNotEmpty()
+            }.distinctUntilChanged().collect { available -> RemoteAccess.shortcut(this@LinkService, available) }
+        }
         registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         registerReceiver(unlockTasks, IntentFilter(Intent.ACTION_USER_PRESENT).apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -168,6 +173,7 @@ class LinkService : Service() {
         unregisterReceiver(phoneState)
         stopRing()
         scope.cancel()
+        RemoteAccess.shortcut(this, false)
         super.onDestroy()
     }
 

@@ -1,0 +1,7 @@
+<resources>
+    <string name="team_actions">Manage %1$s</string>
+    <string name="team_rename">Rename workspace</string>
+    <string name="team_delete">Delete workspace</string>
+    <string name="team_removal">This removes %1$d lists and %2$d tasks for everyone, including comments and files. This cannot be undone. Type the name to confirm\n%3$s</string>
+    <string name="team_changed">Could not delete. Check the workspace and try again.</string>
+</resources>

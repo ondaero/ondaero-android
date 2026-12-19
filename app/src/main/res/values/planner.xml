@@ -30,6 +30,7 @@
     <string name="pl_sort_due">By due date</string>
     <string name="pl_sort_added">By date added</string>
     <string name="pl_sort_title">By title</string>
+    <string name="pl_filters">Filters</string>
     <string name="pl_filter_all">All</string>
     <string name="pl_filter_dated">With a date</string>
     <string name="pl_filter_undated">No date</string>
@@ -48,7 +49,8 @@
     <string name="pl_cal_today">Today</string>
     <string name="pl_cal_all_day">All day</string>
     <string name="pl_cal_nothing">Nothing due</string>
-    <string name="pl_cal_source">Ondaero tasks with a due date</string>
+    <string name="pl_cal_pick">Choose a date</string>
+    <string name="pl_cal_busy">%1$s, tasks or events scheduled</string>
     <string name="pl_previous">Previous</string>
     <string name="pl_next">Next</string>
     <string name="pl_done_snack">Completed: %1$s</string>
@@ -194,6 +196,8 @@
     <string name="pl_column">Column</string>
     <string name="pl_column_empty">No tasks</string>
     <string name="pl_column_actions">Column actions: %1$s</string>
+    <string name="pl_shift_left">Move column left</string>
+    <string name="pl_shift_right">Move column right</string>
     <string name="pl_rename_column">Rename column</string>
     <string name="pl_delete_column">Delete column</string>
     <string name="pl_delete_column_title">Delete column “%1$s”?</string>
@@ -225,4 +229,18 @@
     <string name="ws_offline">Reconnect to the hub to manage spaces.</string>
     <string name="ws_old">This hub does not support shared spaces.</string>
     <string name="ws_no_contacts">This hub only supports invitations to people from other spaces. No contacts available.</string>
+    <string name="board_people">Board members</string>
+    <string name="board_only">Only this board will be shared. Enter the email of an account on this hub.</string>
+    <string name="board_processed">If the account exists, the invitation will appear in the app.</string>
+    <string name="board_update">Update the hub to invite people to a single board.</string>
+    <string name="board_joined">You now have access to this board.</string>
+    <string name="scope_personal">Personal</string>
+    <string name="scope_board">Board only</string>
+    <string name="scope_team">Entire workspace</string>
+    <string name="scope_invite_team">Invite to team</string>
+    <string name="scope_unassigned">Unassigned</string>
+    <string name="scope_all_lists">Access to all lists in “%1$s”</string>
+    <string name="scope_invite_board">Invite to board</string>
+    <string name="pl_setup_columns">Set up columns</string>
+    <string name="pl_initial_columns">To do|In progress|Done</string>
 </resources>

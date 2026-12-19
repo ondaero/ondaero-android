@@ -11,6 +11,29 @@ import java.time.LocalDate
 
 class TaskViewsTest {
 
+    @Test fun threeDaySelectionKeepsItsRangeAcrossNewYear() {
+        val first = LocalDate.of(2026, 12, 31)
+        val expected = List(3) { first.plusDays(it.toLong()) }
+        expected.forEachIndexed { index, selected ->
+            val mode = TaskPrefs.CalendarMode.ThreeDays
+            assertEquals(expected, TaskViews.calendarDays(selected, mode, DayOfWeek.MONDAY, index))
+            assertEquals(expected.map { it.plusDays(3) },
+                TaskViews.calendarDays(selected.plusDays(3), mode, DayOfWeek.MONDAY, index))
+        }
+    }
+
+    @Test fun calendarModesRespectSelectionAndWeekStart() {
+        val sunday = LocalDate.of(2026, 12, 20)
+        val week = TaskPrefs.CalendarMode.Week
+        assertEquals(sunday, TaskViews.calendarDays(sunday, week, DayOfWeek.SUNDAY, 0).first())
+        assertEquals(sunday, TaskViews.calendarDays(sunday, week, DayOfWeek.MONDAY, 0).last())
+        assertEquals(listOf(sunday), TaskViews.calendarDays(sunday, TaskPrefs.CalendarMode.Day, DayOfWeek.MONDAY, 0))
+        val schedule = TaskViews.calendarDays(sunday, TaskPrefs.CalendarMode.Schedule, DayOfWeek.MONDAY, 0)
+        assertEquals(sunday, schedule.first())
+        assertEquals(sunday.plusDays(13), schedule.last())
+    }
+
+
     @Test fun emptyScheduleStillShowsAnchorWhenMovingWithinTheSameMonth() {
         val today = LocalDate.of(2026, 12, 1)
         val selected = today.plusDays(7)
@@ -34,6 +57,18 @@ class TaskViewsTest {
     ) = Sync.Task(id, id, done, id.hashCode().toLong(), 1, listId = list, dueDate = due?.toString(), dueTime = time,
         planDay = plan?.toString())
 
+    @Test fun pickOpenTasksAcrossListsWithoutDuplicatingToday() {
+        val first = task("Buy coffee", list = "work")
+        val second = task("Call").copy(note = "payment reminder")
+        val open = TaskViews.availableForToday(listOf(first, first, second, task("done", done = true),
+            task("planned", plan = today), task("carry", plan = today.minusDays(1)).copy(pinned = true)), today)
+        assertEquals(listOf(first, second), open)
+        assertEquals(listOf(first), TaskViews.filterForToday(open, lists, "  COFFEE ", null))
+        assertEquals(listOf(first), TaskViews.filterForToday(open, lists, "projects", "work"))
+        assertEquals(listOf(second), TaskViews.filterForToday(open, lists, "PAYMENT", "tasks"))
+        assertTrue(TaskViews.filterForToday(open, lists, "coffee", "tasks").isEmpty())
+    }
+
     @Test
     fun myDayIsOnlyWhatWasChosen() {
         val tasks = listOf(task("chosen", plan = today), task("due", due = today), task("old", plan = today.minusDays(1)))
@@ -53,7 +88,7 @@ class TaskViewsTest {
     @Test
     fun aTaskWithNoListIsInTheDefault() {
         val tasks = listOf(task("a"), task("b", list = "work"), task("c", list = "gone"))
-        assertEquals(listOf("a", "c"), TaskViews.inList(tasks, lists[0], lists).map { it.id })
+        assertEquals(listOf("a"), TaskViews.inList(tasks, lists[0], lists).map { it.id })
         assertEquals(listOf("b"), TaskViews.inList(tasks, lists[1], lists).map { it.id })
     }
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -318,7 +319,7 @@ fun GlassTabBar(
     BoxWithConstraints(modifier.fillMaxWidth().height(66.dp).glass(shape).padding(5.dp)) {
         val width = maxWidth / tabs.size
         val x by animateDpAsState(width * selected, Motion.spring(look, bouncy = true), label = "tab")
-        Box(
+        if (selected in tabs.indices) Box(
             Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(width).fillMaxHeight()
                 .clip(RoundedCornerShape(if (LocalTaskSurface.current) 15.dp else 27.dp))
                 .background(if (LocalTaskSurface.current) palette.accent.copy(alpha = 0.15f)
@@ -330,7 +331,7 @@ fun GlassTabBar(
                 val source = remember { MutableInteractionSource() }
                 val focused by source.collectIsFocusedAsState()
                 val tint by androidx.compose.animation.animateColorAsState(
-                    if (on) palette.accent else palette.secondary, Motion.spring(look), label = "tint",
+                    if (on || selected < 0) palette.accent else palette.secondary, Motion.spring(look), label = "tint",
                 )
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
@@ -348,7 +349,7 @@ fun GlassTabBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                    Text(label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(color = tint))
+                    Text(label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(color = tint, letterSpacing = 0.sp, fontSize = if (tabs.size >= 5 && label.length >= 9) 10.sp else MaterialTheme.typography.labelSmall.fontSize))
                 }
             }
         }

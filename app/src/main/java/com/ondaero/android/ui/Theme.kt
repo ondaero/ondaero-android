@@ -171,7 +171,7 @@ internal fun PlannerTheme(enabled: Boolean, content: @Composable () -> Unit) {
         base.copy(
             accent = if (look.accent == Accent.Wallpaper) brand else base.accent,
             onAccent = if (dark && look.accent == Accent.Wallpaper) Color(0xFF101116) else Color.White,
-            ground = if (dark) Color(0xFF101116) else Color(0xFFF7F8FA),
+            ground = if (dark) Color(0xFF101116) else Color.White,
             glass = if (dark) Color(0xFF17181E) else Color.White,
             rim = if (dark) Color(0xFF30313A) else Color(0xFFDFE1EA),
             secondary = if (dark) Color(0xFFA1A3B1) else Color(0xFF616161),

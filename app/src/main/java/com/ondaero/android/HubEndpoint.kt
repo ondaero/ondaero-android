@@ -24,6 +24,11 @@ internal data class HubEndpoint(val host: String, val port: Int) {
             return HubEndpoint(host, port)
         }
 
+        /** Avoid treating an arbitrary word or a pairing code as a hostname from a QR code. */
+        fun fromQr(text: String): HubEndpoint? = parse(text)?.takeIf {
+            text.trim().startsWith("https://", ignoreCase = true) || '.' in it.host || ':' in text
+        }
+
         fun pin(value: String): String? = value.trim().replace(":", "").lowercase(Locale.ROOT)
             .takeIf { it.matches(Regex("[0-9a-f]{64}")) }
     }

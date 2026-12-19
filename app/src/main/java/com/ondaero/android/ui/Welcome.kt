@@ -2,8 +2,8 @@
 package com.ondaero.android.ui
 
 import android.content.Intent
-import android.text.format.DateUtils
 import android.net.Uri
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedContent
@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -32,8 +34,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -43,44 +48,57 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import com.ondaero.android.Account
 import com.ondaero.android.BuildConfig
 import com.ondaero.android.Cloud
@@ -104,9 +122,9 @@ private const val START_COMMAND = "docker compose up -d"
 
 /**
  * Getting started, its own full screen with no planner chrome (onboarding spec C1–C5, Welcome v2), one step at a time:
- * Welcome's three choices (this device, an Ondaero account, one's own server), the account's "soon" screen, one's own
- * server (connect or install), how to run a new hub, finding the hub, setting it up or signing in, waiting for the other device,
- * then the question about this phone's own tasks. Every step after Welcome has a top bar (Back and the step's
+ * Email sign-in, a local-only option and self-hosting. Builds without cloud support keep the original chooser. The
+ * server flow covers installing or finding a hub, setting it up or signing in, waiting for the other device,
+ * then the question about this phone's own tasks. Most steps have a top bar (Back and the step's
  * title), its content, and its main button pinned at the bottom. [close] leaves it; [useHere] is "Use on this device
  * only".
  */
@@ -115,7 +133,15 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
     firstRun: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var stage by remember(start) { mutableStateOf(start) }
+    // With cloud sign-in available, use the same entry screen on first launch and from Today.
+    val entry = remember(start) {
+        if (start == Stage.Welcome && CloudSettings.ready(context)) Stage.AccountEmail() else start
+    }
+    var stage by remember(start) { mutableStateOf(entry) }
+    var beforeSelfHost by remember(start) { mutableStateOf<Stage.AccountEmail?>(null) }
+    val atEntry = (stage as? Stage.AccountEmail)?.let { it.sentTo == null && !it.recover } == true
+    val initialEntry = firstRun && entry is Stage.AccountEmail && atEntry
+    val serverForm = remember(start) { ServerForm() }
     var fromNewHub by remember { mutableStateOf(false) }
     // A join or setup on its way: its step (null: none), and what went wrong last.
     var step by remember { mutableStateOf<Joining.Step?>(null) }
@@ -125,7 +151,7 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
     val busy = step != null && step !is Joining.Step.Failed
 
     fun go(next: Stage) {
-        if (next is Stage.Find && next.fromNewHub) fromNewHub = true
+        if (next == Stage.AfterInstall) fromNewHub = true
         if (next == Stage.Welcome || next == Stage.SelfHost) fromNewHub = false
         problem = null
         step = null
@@ -136,7 +162,19 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
         when (val action = Onboarding.onBack(stage, fromNewHub, busy, firstRun)) {
             Onboarding.BackAction.Stay, Onboarding.BackAction.Leave -> Unit
             Onboarding.BackAction.Close -> close()
-            is Onboarding.BackAction.Go -> go(action.stage)
+            is Onboarding.BackAction.Go -> {
+                val previous = beforeSelfHost
+                when {
+                    stage == Stage.SelfHost && previous != null -> {
+                        beforeSelfHost = null
+                        go(previous)
+                    }
+                    action.stage != Stage.Welcome -> go(action.stage)
+                    entry is Stage.AccountEmail && !atEntry -> go(entry)
+                    entry is Stage.AccountEmail || entry == Stage.SelfHost -> close()
+                    else -> go(action.stage)
+                }
+            }
         }
     }
 
@@ -160,22 +198,23 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
     fun join(ticket: Joining.Ticket) = run { tell -> Joining.join(context, ticket, tell) }
 
     // System Back goes one step back; on the first run, at Welcome it leaves the app (no choice made yet).
-    BackHandler(Onboarding.onBack(stage, fromNewHub, busy, firstRun) != Onboarding.BackAction.Leave) { back() }
+    BackHandler(!initialEntry && Onboarding.onBack(stage, fromNewHub, busy, firstRun) != Onboarding.BackAction.Leave) { back() }
 
-    val titleBack: (() -> Unit)? = if (Onboarding.showsBack(stage, busy)) ({ back() }) else null
+    val titleBack: (() -> Unit)? = if (!initialEntry && Onboarding.showsBack(stage, busy)) ({ back() }) else null
     AnimatedContent(stage, Modifier.fillMaxSize(), transitionSpec = { fadeIn().togetherWith(fadeOut()) },
         contentKey = { it::class }, label = "onboarding") { now ->
         when (now) {
             Stage.Welcome -> Welcome(padding, go = ::go, useHere = useHere)
             Stage.Cloud -> CloudSoon(padding, titleBack, selfHost = { go(Stage.SelfHost) }, useHere = useHere)
-            Stage.SelfHost -> SelfHost(padding, titleBack, connect = { go(Stage.Find()) }, install = { go(Stage.NewHub) })
-            Stage.NewHub -> NewHub(padding, titleBack) { go(Stage.Find(fromNewHub = true)) }
-            is Stage.Find -> FindHub(padding, titleBack, chosen = { go(Onboarding.afterFind(it)) }, scanned = { ticket ->
-                val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false, ticket.cloud)
-                code = ticket.code
-                go(Stage.Code(hub))
-                join(ticket)
-            })
+            Stage.NewHub -> NewHub(padding, titleBack) { go(Stage.AfterInstall) }
+            Stage.SelfHost, Stage.AfterInstall -> SelfHost(padding, titleBack, now == Stage.AfterInstall,
+                install = { go(Stage.NewHub) }, form = serverForm, chosen = { go(Onboarding.afterFind(it)) },
+                scanned = { ticket ->
+                    val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false, ticket.cloud)
+                    code = ticket.code
+                    go(Stage.Code(hub))
+                    join(ticket)
+                })
             is Stage.Setup -> SetupHub(padding, now.hub, titleBack, step, problem,
                 signIn = { go(Stage.SignIn(now.hub.copy(setup = false))) }) { form ->
                 run { tell -> Joining.setup(context, now.hub, form, tell) }
@@ -191,17 +230,25 @@ fun OnboardingFlow(start: Stage, padding: PaddingValues, close: () -> Unit, useH
             is Stage.Email -> {
                 // The stage changes as the code is mailed (sentTo); the one shown is always the latest.
                 val email = stage as? Stage.Email ?: now
-                EmailSignIn(padding, email, titleBack, step, problem, sent = { stage = email.copy(sentTo = it) }) { join(it) }
+                EmailSignIn(padding, email, titleBack, step, problem, sent = { problem = null; step = null; stage = email.copy(sentTo = it) }) { join(it) }
             }
             is Stage.AccountEmail -> {
                 // The stage changes as the code is mailed (sentTo); the one shown is always the latest.
                 val account = stage as? Stage.AccountEmail ?: now
-                AccountSignIn(padding, account, titleBack, sent = { stage = account.copy(sentTo = it) },
+                AccountSignIn(padding, account, titleBack, useHere = useHere, scanned = { ticket ->
+                    val hub = Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint, false, false, ticket.cloud)
+                    code = ticket.code
+                    go(Stage.Code(hub))
+                    join(ticket)
+                }, selfHost = { typed ->
+                    beforeSelfHost = account.copy(typed = typed)
+                    go(Stage.SelfHost)
+                }, sent = { stage = account.copy(sentTo = it) },
                     waiting = { go(it) }, joined = { joined() })
             }
             is Stage.AccountWait -> {
                 val wait = stage as? Stage.AccountWait ?: now
-                AccountWaiting(padding, wait, titleBack, ended = { stage = wait.copy(ended = it) }, joined = { joined() },
+                AccountWaiting(padding, wait, titleBack, useHere, ended = { stage = wait.copy(ended = it) }, joined = { joined() },
                     again = { go(Stage.AccountEmail(typed = wait.email)) },
                     recover = { go(Stage.AccountEmail(typed = wait.email, recover = true)) })
             }
@@ -240,7 +287,10 @@ private fun StepScreen(
 /** The step's main button, pinned at the bottom: filled once what it needs is there. */
 @Composable
 private fun PrimaryButton(text: String, ready: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
-    GlassButton(text, icon, Modifier.fillMaxWidth().heightIn(min = 52.dp), prominent = ready, onClick = onClick)
+    if (ready) GlassButton(text, icon, Modifier.fillMaxWidth().heightIn(min = 52.dp), prominent = true, onClick = onClick)
+    else Button(onClick = {}, enabled = false, shape = Ui.rowShape, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Text(text)
+    }
 }
 
 /** A short error, inline where it happened. */
@@ -294,27 +344,13 @@ private fun CloudSoon(padding: PaddingValues, back: (() -> Unit)?, selfHost: () 
     }
 }
 
-// Your own server: connect to it or install one
-
-@Composable
-private fun SelfHost(padding: PaddingValues, back: (() -> Unit)?, connect: () -> Unit, install: () -> Unit) {
-    StepScreen(padding, stringResource(R.string.ob_self), back) {
-        Text(stringResource(R.string.ob_self_lead), style = MaterialTheme.typography.bodyLarge,
-            color = LocalPalette.current.secondary, modifier = Modifier.padding(horizontal = 4.dp))
-        ChoiceCard(Icons.AutoMirrored.Rounded.Login, stringResource(R.string.ob_self_connect),
-            stringResource(R.string.ob_self_connect_about), prominent = true, onClick = connect)
-        ChoiceCard(Icons.Rounded.AddCircleOutline, stringResource(R.string.ob_self_install),
-            stringResource(R.string.ob_self_install_about), onClick = install)
-    }
-}
-
 /** The app's own mark, as on the launcher. */
 @Composable
 private fun AppLogo() {
-    Box(Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)).background(colorResource(R.color.launcher_background)),
+    Box(Modifier.size(72.dp).clip(RoundedCornerShape(21.dp)).background(colorResource(R.color.launcher_background)),
         contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.ic_launcher_foreground), stringResource(R.string.app_name),
-            Modifier.requiredSize(144.dp))
+            Modifier.requiredSize(108.dp))
     }
 }
 
@@ -399,50 +435,71 @@ private fun GuideStep(number: Int, content: @Composable ColumnScope.() -> Unit) 
     }
 }
 
-// Find your hub
-
-/** Hubs on this network (a new one marked), an address typed, or a QR code; tasks kept from an earlier hub first. */
+/** Direct entry, QR pairing and optional LAN discovery share the same validation and setup flow. */
 @Composable
-private fun FindHub(padding: PaddingValues, back: (() -> Unit)?, chosen: (Onboarding.Target) -> Unit,
-    scanned: (Joining.Ticket) -> Unit) {
+private fun SelfHost(
+    padding: PaddingValues, back: (() -> Unit)?, afterInstall: Boolean, install: () -> Unit,
+    form: ServerForm, chosen: (Onboarding.Target) -> Unit, scanned: (Joining.Ticket) -> Unit,
+) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     var found by remember { mutableStateOf<List<Joining.Found>?>(null) }
     var searching by remember { mutableStateOf(false) }
-    var manual by remember { mutableStateOf(false) }
-    var advanced by remember { mutableStateOf(false) }
-    var address by remember { mutableStateOf("") }
-    var fingerprint by remember { mutableStateOf("") }
+    var advanced by remember { mutableStateOf(form.fingerprint.isNotBlank()) }
     var checking by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Int?>(null) }
+    var scanError by remember { mutableStateOf<Int?>(null) }
     var prior by remember { mutableStateOf(Hub.hasPreviousIdentity(context)) }
     var clearing by remember { mutableStateOf(false) }
 
     fun search() {
-        if (searching) return
+        if (searching || checking) return
+        focus.clearFocus()
         searching = true
         scope.launch {
             found = withContext(Dispatchers.IO) { Joining.discover() }
             searching = false
         }
     }
-    LaunchedEffect(Unit) { search() }
+    LaunchedEffect(afterInstall) { if (afterInstall) search() }
+
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val text = result.contents ?: return@rememberLauncherForActivityResult
-        val ticket = Joining.parse(text)
-        if (ticket != null) scanned(ticket) else note = R.string.ob_scan_wrong
+        val text = result.contents?.trim()
+        when {
+            result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true ->
+                scanError = R.string.server_camera
+            text != null -> {
+                val ticket = Joining.parse(text)
+                when {
+                    ticket != null -> scanned(ticket)
+                    // A plain address is only a suggestion. Never connect to it on scan alone.
+                    HubEndpoint.fromQr(text) != null -> {
+                        form.address = text
+                        note = null
+                    }
+                    else -> scanError = R.string.server_wrong_qr
+                }
+            }
+        }
     }
     val scanPrompt = stringResource(R.string.ob_scan_prompt)
 
     fun checkAddress() {
         if (checking) return
-        val endpoint = HubEndpoint.parse(address)
-        val pin = HubEndpoint.pin(fingerprint)
+        val endpoint = HubEndpoint.parse(form.address)
+        val pin = HubEndpoint.pin(form.fingerprint)
+        scanError = null
         when {
             endpoint == null -> note = R.string.ob_address_invalid
-            fingerprint.isNotBlank() && pin == null -> note = R.string.ob_advanced_invalid
+            form.fingerprint.isNotBlank() && pin == null -> {
+                advanced = true
+                note = R.string.ob_advanced_invalid
+            }
             else -> {
+                focus.clearFocus()
+                note = null
                 checking = true
                 scope.launch {
                     val hub = withContext(Dispatchers.IO) { Joining.info(endpoint.host, endpoint.port, pin) }
@@ -453,61 +510,99 @@ private fun FindHub(padding: PaddingValues, back: (() -> Unit)?, chosen: (Onboar
         }
     }
 
-    StepScreen(padding, stringResource(R.string.ob_find_title), back, bottom = {
-        if (manual) {
-            PrimaryButton(stringResource(if (checking) R.string.ob_checking else R.string.ob_continue),
-                ready = address.isNotBlank() && !checking) { checkAddress() }
-        } else {
-            PrimaryButton(stringResource(if (searching) R.string.ob_find_searching else R.string.ob_find_again),
-                ready = !searching, icon = Icons.Rounded.Refresh) { search() }
+    StepScreen(padding, stringResource(R.string.ob_self), back) {
+        GlassCard {
+            val addressLabel = stringResource(R.string.server_address)
+            Text(addressLabel, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = form.address, onValueChange = { form.address = it; note = null; scanError = null },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = addressLabel },
+                placeholder = { Text("hub.example.org:47801", color = palette.secondary) },
+                singleLine = true, enabled = !checking, shape = Ui.rowShape,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { checkAddress() }),
+                isError = note == R.string.ob_address_invalid || note == R.string.ob_address_not_reached,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.server_hint), style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
+            TextButton(onClick = { advanced = !advanced }, enabled = !checking) {
+                Text(stringResource(R.string.ob_advanced), color = palette.accent)
+                Icon(if (advanced) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null)
+            }
+            if (advanced) {
+                Field(stringResource(R.string.ob_advanced_check), form.fingerprint, {
+                    if (!checking) { form.fingerprint = it; note = null }
+                })
+            }
+            note?.let {
+                InlineError(stringResource(it))
+                Spacer(Modifier.height(8.dp))
+            }
+            Button(onClick = { checkAddress() }, enabled = !checking && form.address.isNotBlank(),
+                shape = Ui.rowShape, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                if (checking) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = palette.secondary, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(if (checking) R.string.ob_checking else R.string.ob_continue),
+                    style = MaterialTheme.typography.labelLarge, color = LocalContentColor.current)
+            }
         }
-    }) {
+        GlassCard(rows = true) {
+            GlassRow(stringResource(R.string.server_scan), stringResource(R.string.server_scan_hint),
+                leading = { IconTile(Icons.Rounded.QrCodeScanner, palette.accent) },
+                onClick = if (checking) null else ({
+                    focus.clearFocus()
+                    note = null
+                    scanError = null
+                    scan.launch(joinScan(scanPrompt))
+                })) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+            }
+            scanError?.let { Text(stringResource(it), color = palette.danger, modifier = Modifier.rowInset()) }
+            GlassRow(stringResource(when {
+                searching -> R.string.ob_find_searching
+                found != null -> R.string.ob_find_again
+                else -> R.string.server_search
+            }), leading = { IconTile(Icons.Rounded.Wifi, palette.accent) },
+                onClick = if (searching || checking) null else ({ search() })) {
+                if (searching) CircularProgressIndicator(Modifier.size(20.dp), color = palette.accent, strokeWidth = 2.dp)
+                else Icon(Icons.Rounded.Refresh, null, tint = palette.secondary)
+            }
+            if (!searching && found?.isEmpty() == true) {
+                Text(stringResource(R.string.ob_find_none), color = palette.secondary, modifier = Modifier.rowInset())
+            }
+        }
+        if (!searching) found.orEmpty().forEach { hub ->
+            FoundHubCard(hub) { if (!checking) chosen(Onboarding.target(hub)) }
+        }
+        if (!afterInstall) GlassCard(rows = true) {
+            GlassRow(stringResource(R.string.ob_self_install), stringResource(R.string.ob_self_install_about),
+                leading = { IconTile(Icons.Rounded.AddCircleOutline, palette.accent) },
+                onClick = if (checking) null else install) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+            }
+        }
         if (prior) {
             GlassCard {
                 Text(stringResource(R.string.own_hub_retained), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { clearing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { clearing = true }, enabled = !checking, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.own_hub_clear_previous), color = palette.danger)
                 }
             }
-        }
-        SectionTitle(stringResource(R.string.ob_found))
-        val list = found.orEmpty()
-        if (searching && list.isEmpty()) {
-            GlassCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = palette.accent, strokeWidth = 2.5.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Text(stringResource(R.string.ob_find_searching), color = palette.secondary)
-                }
-            }
-        } else if (list.isEmpty()) {
-            GlassCard { Text(stringResource(R.string.ob_find_none), color = palette.secondary) }
-        }
-        list.forEach { hub -> FoundHubCard(hub) { chosen(Onboarding.target(hub)) } }
-
-        SectionTitle(stringResource(R.string.ob_find_other))
-        GlassCard(rows = true) {
-            GlassRow(stringResource(R.string.ob_scan), leading = { IconTile(Icons.Rounded.QrCodeScanner, palette.accent) }, onClick = {
-                note = null
-                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt)
-                    .setBeepEnabled(false).setOrientationLocked(false))
-            }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary) }
-            GlassRow(stringResource(R.string.ob_address), leading = { IconTile(Icons.Rounded.Edit, palette.accent) },
-                onClick = { manual = !manual; note = null })
-            if (manual) CardBlock {
-                Field(stringResource(R.string.ob_address_hint), address, { address = it; note = null }, keyboard = KeyboardType.Uri)
-                TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.ob_advanced), color = palette.secondary) }
-                if (advanced) {
-                    Field(stringResource(R.string.ob_advanced_check), fingerprint, { fingerprint = it; note = null })
-                }
-            }
-            note?.let { Text(stringResource(it), color = palette.danger, modifier = Modifier.rowInset()) }
         }
     }
     if (clearing) ClearPreviousDialog(dismiss = { clearing = false }) {
         clearing = false
         prior = false
     }
+}
+
+/** Keep unfinished input while visiting the installation guide or stepping back from sign-in. */
+private class ServerForm {
+    var address by mutableStateOf("")
+    var fingerprint by mutableStateOf("")
 }
 
 /** A hub found on this network, as a card: name, address, and the badge when it still needs setting up. */
@@ -520,7 +615,7 @@ private fun FoundHubCard(hub: Joining.Found, onClick: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(hub.name, style = MaterialTheme.typography.titleMedium)
-                Text(hub.host, style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
+                Text("${Hub.bracketed(hub.host)}:${hub.port}", style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
                 if (hub.setup) {
                     Spacer(Modifier.height(6.dp))
                     StatusPill(stringResource(R.string.ob_badge_setup), palette.accent)
@@ -640,62 +735,93 @@ private fun CodeEntry(padding: PaddingValues, hub: Onboarding.Target, invited: B
         }
         if (!invited) {
             GlassButton(stringResource(R.string.ob_scan), Icons.Rounded.QrCodeScanner, Modifier.fillMaxWidth()) {
-                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(scanPrompt)
-                    .setBeepEnabled(false).setOrientationLocked(false))
+                scan.launch(joinScan(scanPrompt))
             }
         }
     }
 }
 
-/** Sign-in by e-mail: the address, then the 8-letter code mailed to it. */
+/** The code stays in memory. Focus the new field after the mail app gives control back. */
+@Composable
+private fun MailCodeField(value: String, cloud: Boolean, change: (String) -> Unit, confirm: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val label = stringResource(if (cloud) R.string.account_code_label else R.string.mail_hub_label)
+    OutlinedTextField(
+        value = value,
+        onValueChange = { raw ->
+            if (raw.all { it == '-' || it.isWhitespace() || it in '0'..'9' || (!cloud && (it in 'a'..'z' || it in 'A'..'Z')) }) {
+                val clean = raw.filter { it.isLetterOrDigit() }.uppercase()
+                if (clean.length <= (if (cloud) 6 else 8)) change(clean)
+            }
+        },
+        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        label = { Text(label) }, singleLine = true, shape = Ui.rowShape,
+        textStyle = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 3.sp, color = LocalPalette.current.text),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (cloud) KeyboardType.Number else KeyboardType.Ascii,
+            capitalization = if (cloud) KeyboardCapitalization.None else KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false, imeAction = ImeAction.Go,
+        ),
+        keyboardActions = KeyboardActions(onGo = { confirm() }),
+    )
+    LaunchedEffect(focus) { focus.requestFocus() }
+}
+
+@Composable
+private fun ExistingCode(enabled: Boolean, open: () -> Unit) {
+    TextButton(onClick = open, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.mail_have_code))
+    }
+}
+
 @Composable
 private fun EmailSignIn(padding: PaddingValues, stage: Stage.Email, back: (() -> Unit)?, step: Joining.Step?,
     problem: Joining.Problem?, sent: (String) -> Unit, join: (Joining.Ticket) -> Unit) {
-    val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf(stage.sentTo.orEmpty()) }
-    var code by remember { mutableStateOf("") }
+    var code by remember(stage.sentTo) { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Int?>(null) }
-    val title = stringResource(R.string.ob_choice_email)
+    val to = stage.sentTo
+    val title = stringResource(if (to == null) R.string.ob_choice_email else R.string.mail_title)
     if (step != null && step !is Joining.Step.Failed) { Waiting(padding, title, step, stage.hub.name); return }
 
-    fun send() {
+    fun request(existing: Boolean) {
         if (asking) return
-        if (Onboarding.email(email) == null) { note = R.string.ob_email_invalid; return }
+        val address = Onboarding.email(to ?: email) ?: run { note = R.string.ob_email_invalid; return }
+        note = null
+        if (existing) { sent(address); return }
         asking = true
         scope.launch {
-            val answer = withContext(Dispatchers.IO) { Joining.emailCode(stage.hub, email) }
+            val answer = withContext(Dispatchers.IO) { Joining.emailCode(stage.hub, address) }
             asking = false
             when (answer) {
-                Joining.Mailed.Sent -> sent(Onboarding.email(email) ?: email)
+                Joining.Mailed.Sent -> { email = address; code = ""; sent(address) }
                 Joining.Mailed.TooMany -> note = R.string.ob_email_too_many
                 Joining.Mailed.NotOffered -> note = R.string.ob_email_not_offered
                 Joining.Mailed.NotReached -> note = R.string.ob_email_not_reached
             }
         }
     }
+    val ready = !asking && Onboarding.emailCodeReady(code)
+    fun submit() { if (ready) join(stage.hub.ticket(code)) }
 
-    StepScreen(padding, title, back, subtitle = stage.hub.name, bottom = {
-        if (stage.sentTo == null) {
+    StepScreen(padding, title, back, subtitle = to ?: stage.hub.name, bottom = {
+        if (to == null) {
             PrimaryButton(stringResource(if (asking) R.string.ob_checking else R.string.ob_email_send),
-                Onboarding.email(email) != null && !asking) { send() }
-        } else {
-            val ready = Onboarding.emailCodeReady(code)
-            PrimaryButton(stringResource(R.string.ob_join_go), ready) { if (ready) join(stage.hub.ticket(code)) }
-        }
+                Onboarding.email(email) != null && !asking) { request(false) }
+        } else PrimaryButton(stringResource(R.string.account_sign_in), ready) { submit() }
     }) {
         GlassCard {
-            if (stage.sentTo == null) {
-                Field(stringResource(R.string.ob_email_label), email, { email = it; note = null }, keyboard = KeyboardType.Email)
+            if (to == null) {
+                Field(stringResource(R.string.ob_email_label), email, { if (!asking) { email = it; note = null } },
+                    keyboard = KeyboardType.Email)
+                ExistingCode(!asking) { request(true) }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(Icons.Rounded.MarkEmailRead, palette.good)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.ob_email_sent), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                MailCodeField(code, false, { code = it; note = null }) { submit() }
+                TextButton(onClick = { request(false) }, enabled = !asking) {
+                    Text(stringResource(if (asking) R.string.ob_checking else R.string.account_code_again))
                 }
-                Spacer(Modifier.height(4.dp))
-                Field(stringResource(R.string.ob_email_code), code, { code = it.uppercase() })
             }
             note?.let { InlineError(stringResource(it)) }
             problem?.let { InlineError(problemText(it)) }
@@ -710,7 +836,8 @@ private fun EmailSignIn(padding: PaddingValues, stage: Stage.Email, back: (() ->
  * device is in at once; a new device of an account with devices goes on to wait for a yes ([AccountWaiting]).
  */
 @Composable
-private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, back: (() -> Unit)?, sent: (String) -> Unit,
+private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, back: (() -> Unit)?,
+    scanned: (Joining.Ticket) -> Unit, useHere: () -> Unit, selfHost: (String) -> Unit, sent: (String) -> Unit,
     waiting: (Stage.AccountWait) -> Unit, joined: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
@@ -724,17 +851,29 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
     var problem by remember { mutableStateOf<Account.Problem?>(null) }
     var note by remember { mutableStateOf<Int?>(null) }
     var clearing by remember { mutableStateOf(false) }
-    val title = stringResource(R.string.ob_cloud)
+    val prompt = stringResource(R.string.ob_scan_prompt)
+    var scanError by remember { mutableStateOf<Int?>(null) }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        if (result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+            scanError = R.string.server_camera
+        } else result.contents?.let {
+            val ticket = Joining.parse(it.trim())
+            if (ticket != null && ticket.cloud == origin) scanned(ticket)
+            else scanError = R.string.server_wrong_qr
+        }
+    }
+    val title = stringResource(if (stage.recover) R.string.mail_restore else R.string.ob_cloud)
     if (busy && stage.sentTo != null) { Waiting(padding, title, Joining.Step.Connecting, stage.sentTo); return }
 
     suspend fun known(): Account.Info? =
         info ?: withContext(Dispatchers.IO) { Account.info(context, origin) }.also { info = it }
 
-    fun send(to: String) {
+    fun send(to: String, existing: Boolean = false) {
         if (busy) return
         val mail = Onboarding.email(to) ?: run { note = R.string.ob_email_invalid; return }
         problem = null
         note = null
+        if (existing) { code = ""; sent(mail); return }
         if (Account.rejoin(context, origin, mail) == Account.Rejoin.ClearFirst) { problem = Account.Problem.OtherHub; return }
         busy = true
         scope.launch {
@@ -757,6 +896,10 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
 
     fun signIn(to: String) {
         if (busy || !Onboarding.accountCodeReady(code)) return
+        if (Account.rejoin(context, origin, to) == Account.Rejoin.ClearFirst) {
+            problem = Account.Problem.OtherHub
+            return
+        }
         problem = null
         note = null
         busy = true
@@ -770,7 +913,12 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
                     withContext(Dispatchers.IO) { Account.keep(context, origin, to, answer) }
                     joined()
                 }
-                is Account.Answer.Waiting -> waiting(Stage.AccountWait(to, answer.check, answer.joinId, answer.recoverAfterMs))
+                is Account.Answer.Waiting -> {
+                    Account.rememberRecovery(context, origin, to, answer.recoverAfterMs)
+                    waiting(Stage.AccountWait(to, answer.check, answer.joinId, answer.recoverAfterMs,
+                        recovering = stage.recover,
+                        expiresAtMs = System.currentTimeMillis() + answer.expiresIn.coerceAtLeast(1) * 1000L))
+                }
                 is Account.Answer.Failed -> {
                     problem = answer.problem
                     if (answer.problem == Account.Problem.WrongCode) code = ""
@@ -781,45 +929,115 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
     }
 
     val sentTo = stage.sentTo
-    StepScreen(padding, title, back, subtitle = sentTo, bottom = {
+    val deadline = remember(stage.recover, email) {
+        if (stage.recover && sentTo == null) Account.recoveryDeadline(context, origin, email) else 0L
+    }
+    val waitingForRecovery = deadline > 0 && !recoveryReady(deadline)
+    val blocked = sentTo != null && Account.rejoin(context, origin, sentTo) == Account.Rejoin.ClearFirst
+    if (sentTo == null && !stage.recover) {
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (back != null) IconButton(onClick = back, enabled = !busy) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pl_back))
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(top = if (back != null || keyboard) 4.dp else 28.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!keyboard) {
+                    AppLogo()
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+                    Text(stringResource(R.string.ob_welcome_lead), color = palette.secondary,
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(bottom = 8.dp))
+                }
+                TextButton(onClick = useHere, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.entry_local), color = palette.accent, textAlign = TextAlign.Center)
+                }
+                if (!busy) GlassButton(stringResource(R.string.ob_scan), Icons.Rounded.QrCodeScanner,
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    scanError = null
+                    scan.launch(joinScan(prompt))
+                }
+                scanError?.let { InlineError(stringResource(it)) }
+                GlassCard {
+                    Text(stringResource(R.string.entry_account), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.entry_hint), color = palette.secondary, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Field(stringResource(R.string.ob_email_label), email, {
+                        if (!busy) { email = it; note = null; problem = null }
+                    }, keyboard = KeyboardType.Email)
+                    note?.let { InlineError(stringResource(it)) }
+                    problem?.let { InlineError(accountProblemText(it)) }
+                    if (problem == Account.Problem.OtherHub) {
+                        TextButton(onClick = { clearing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.own_hub_clear_previous), color = palette.danger)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { send(email) }, enabled = !busy, shape = Ui.rowShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                        Text(stringResource(if (busy) R.string.ob_checking else R.string.ob_email_send),
+                            color = if (busy) palette.secondary else palette.onAccent, style = MaterialTheme.typography.labelLarge)
+                    }
+                    ExistingCode(!busy) { send(email, existing = true) }
+                }
+                GlassCard(rows = true) {
+                    GlassRow(stringResource(R.string.ob_self), stringResource(R.string.entry_self),
+                        leading = { IconTile(Icons.Rounded.Dns, palette.accent) },
+                        onClick = if (busy) null else ({ selfHost(email) })) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
+                    }
+                }
+
+            }
+        }
+    } else StepScreen(padding, if (sentTo == null) title else stringResource(R.string.mail_title), back, bottom = {
         if (sentTo == null) {
-            PrimaryButton(stringResource(if (busy) R.string.ob_checking else R.string.ob_email_send),
-                Onboarding.email(email) != null && !busy) { send(email) }
+            if (waitingForRecovery) {
+                PrimaryButton(stringResource(R.string.entry_local), onClick = useHere)
+            } else {
+                PrimaryButton(stringResource(if (busy) R.string.ob_checking else R.string.ob_email_send),
+                    Onboarding.email(email) != null && !busy) { send(email) }
+            }
         } else {
-            val ready = Onboarding.accountCodeReady(code)
+            val ready = !blocked && Onboarding.accountCodeReady(code)
             PrimaryButton(stringResource(R.string.account_sign_in), ready) { if (ready) signIn(sentTo) }
         }
     }) {
-        Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(Icons.Rounded.Cloud, palette.accent, 64.dp)
-        }
         GlassCard {
             if (sentTo == null) {
-                Text(stringResource(if (stage.recover) R.string.account_recover_lead else R.string.account_lead),
+                if (deadline > 0) {
+                    if (waitingForRecovery) RecoveryTime(deadline)
+                    else Text(stringResource(R.string.account_recover_now), style = MaterialTheme.typography.bodyMedium)
+                } else Text(stringResource(if (stage.recover) R.string.mail_restore_hint else R.string.account_lead),
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(4.dp))
-                Field(stringResource(R.string.ob_email_label), email, { email = it; note = null; problem = null },
+                Field(stringResource(R.string.ob_email_label), email, { if (!busy) { email = it; note = null; problem = null } },
                     keyboard = KeyboardType.Email)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(Icons.Rounded.MarkEmailRead, palette.good)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.account_code_sent, sentTo), style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f))
+                Text(sentTo, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                if (!blocked) {
+                    MailCodeField(code, true, { code = it; problem = null; note = null }) { signIn(sentTo) }
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.mail_valid), style = MaterialTheme.typography.bodyMedium, color = palette.secondary)
+                } else {
+                    Text(stringResource(R.string.account_problem_other_hub), color = palette.secondary)
+                    TextButton(onClick = { selfHost(sentTo) }) { Text(stringResource(R.string.ob_self)) }
                 }
-                Spacer(Modifier.height(4.dp))
-                Field(stringResource(R.string.account_code_label), code,
-                    { typed -> code = typed.filter { it.isDigit() || it == ' ' || it == '-' }.take(8); problem = null },
-                    keyboard = KeyboardType.Number)
             }
             note?.let { InlineError(stringResource(it)) }
             problem?.let { InlineError(accountProblemText(it)) }
-            if (problem == Account.Problem.OtherHub) {
+            if (blocked || problem == Account.Problem.OtherHub) {
                 TextButton(onClick = { clearing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.own_hub_clear_previous), color = palette.danger)
                 }
             }
-            if (sentTo != null) {
+            if (sentTo != null && !blocked) {
                 TextButton(onClick = { send(sentTo) }, enabled = !busy) { Text(stringResource(R.string.account_code_again)) }
             }
         }
@@ -837,17 +1055,18 @@ private fun AccountSignIn(padding: PaddingValues, stage: Stage.AccountEmail, bac
  */
 @Composable
 private fun AccountWaiting(padding: PaddingValues, stage: Stage.AccountWait, back: (() -> Unit)?,
-    ended: (Onboarding.WaitEnd) -> Unit, joined: () -> Unit, again: () -> Unit, recover: () -> Unit) {
+    useHere: () -> Unit, ended: (Onboarding.WaitEnd) -> Unit, joined: () -> Unit, again: () -> Unit, recover: () -> Unit) {
     val context = LocalContext.current
-    val palette = LocalPalette.current
     val origin = remember { CloudSettings.origin(context) }
     var problem by remember { mutableStateOf<Account.Problem?>(null) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val ready = recoveryReady(stage.recoverAfterMs)
+    var showComparison by remember(stage.joinId) {
+        mutableStateOf(!stage.recovering || stage.recoverAfterMs <= 0)
+    }
     if (stage.ended == null) LaunchedEffect(stage.joinId) {
         while (true) {
             val started = System.currentTimeMillis()
             val answer = withContext(Dispatchers.IO) { Account.waitFor(context, origin, stage.joinId) }
-            now = System.currentTimeMillis()
             when (answer) {
                 is Account.Answer.In -> {
                     withContext(Dispatchers.IO) { Account.keep(context, origin, stage.email, answer) }
@@ -859,46 +1078,96 @@ private fun AccountWaiting(padding: PaddingValues, stage: Stage.AccountWait, bac
                 is Account.Answer.Failed -> problem = answer.problem
                 else -> problem = null
             }
+            if (System.currentTimeMillis() >= stage.expiresAtMs) {
+                ended(Onboarding.WaitEnd.Expired)
+                return@LaunchedEffect
+            }
             // The hub holds each ask up to 25 s; a quick answer (or none) waits a little before the next.
             if (System.currentTimeMillis() - started < 2000) delay(2000)
         }
     }
-    StepScreen(padding, stringResource(R.string.ob_cloud), back, subtitle = stage.email, bottom = {
-        if (stage.ended != null) PrimaryButton(stringResource(R.string.account_try_again), onClick = again)
-    }) {
-        Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            when (stage.ended) {
-                null -> {
-                    Text(stringResource(R.string.account_wait_title), style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.account_wait_hint), color = palette.secondary, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(20.dp))
-                    Text(Onboarding.check(stage.check),
-                        style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace),
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(24.dp))
-                    CircularProgressIndicator(Modifier.size(28.dp), color = palette.accent, strokeWidth = 3.dp)
-                    problem?.let { Spacer(Modifier.height(12.dp)); InlineError(accountProblemText(it)) }
-                }
-                else -> {
-                    Icon(Icons.Rounded.Refresh, null, tint = palette.secondary, modifier = Modifier.size(56.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(if (stage.ended == Onboarding.WaitEnd.Denied) R.string.account_wait_denied
-                        else R.string.account_wait_expired), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                }
-            }
+    AccountWaitScreen(padding, stage, back, useHere, again, recover, ready, showComparison, problem) {
+        showComparison = !showComparison
+    }
+}
+
+@Composable
+private fun recoveryReady(deadline: Long): Boolean {
+    var ready by remember(deadline) { mutableStateOf(Account.recoverable(System.currentTimeMillis(), deadline)) }
+    LaunchedEffect(deadline) {
+        if (deadline <= 0) return@LaunchedEffect
+        while (!ready) {
+            delay((deadline - System.currentTimeMillis()).coerceIn(1L, 60_000L))
+            ready = Account.recoverable(System.currentTimeMillis(), deadline)
         }
-        if (stage.recoverAfterMs > 0) {
+    }
+    return ready
+}
+
+@Composable
+private fun RecoveryTime(deadline: Long) {
+    val at = DateUtils.formatDateTime(LocalContext.current, deadline + 59_999,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
+    Text(stringResource(R.string.cloud_available), style = MaterialTheme.typography.bodyMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(at, color = LocalPalette.current.accent, style = MaterialTheme.typography.headlineSmall)
+    Spacer(Modifier.height(10.dp))
+    Text(stringResource(R.string.cloud_next), style = MaterialTheme.typography.bodyMedium,
+        color = LocalPalette.current.secondary)
+}
+
+@Composable
+internal fun AccountWaitScreen(
+    padding: PaddingValues, stage: Stage.AccountWait, back: (() -> Unit)?, useHere: () -> Unit,
+    again: () -> Unit, recover: () -> Unit, ready: Boolean, showComparison: Boolean,
+    problem: Account.Problem?, toggle: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    val canCompare = stage.ended == null && stage.check.isNotBlank()
+    val hasRecovery = stage.recoverAfterMs > 0
+    val compare = canCompare && showComparison
+    StepScreen(padding, stringResource(if (compare) R.string.ob_cloud else R.string.mail_restore),
+        back, subtitle = stage.email, bottom = {
+            if (ready) PrimaryButton(stringResource(R.string.account_recover), onClick = recover)
+            else if (!compare && hasRecovery) PrimaryButton(stringResource(R.string.entry_local), onClick = useHere)
+            else if (stage.ended != null) PrimaryButton(stringResource(R.string.account_try_again), onClick = again)
+            else if (hasRecovery) PrimaryButton(stringResource(R.string.mail_no_device), onClick = toggle)
+        }) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = palette.good, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(R.string.cloud_verified), style = MaterialTheme.typography.titleMedium)
+        }
+        if (compare) {
             GlassCard {
-                if (Account.recoverable(now, stage.recoverAfterMs)) {
-                    Text(stringResource(R.string.account_recover_now), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = recover) { Text(stringResource(R.string.account_recover)) }
-                } else {
-                    val at = DateUtils.formatDateTime(context, stage.recoverAfterMs,
-                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY)
-                    Text(stringResource(R.string.account_recover_later, at), style = MaterialTheme.typography.bodyMedium,
-                        color = palette.secondary)
+                Text(stringResource(R.string.account_wait_title), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.account_wait_hint), color = palette.secondary,
+                    style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(14.dp))
+                Text(Onboarding.check(stage.check),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace),
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.mail_compare), style = MaterialTheme.typography.bodyMedium)
+                problem?.let { Spacer(Modifier.height(12.dp)); InlineError(accountProblemText(it)) }
+            }
+        } else if (stage.ended != null) {
+            Text(stringResource(if (stage.ended == Onboarding.WaitEnd.Denied) R.string.account_wait_denied
+                else R.string.account_wait_expired), color = palette.secondary)
+        }
+        if (hasRecovery) {
+            GlassCard {
+                if (ready) Text(stringResource(R.string.account_recover_now), style = MaterialTheme.typography.bodyMedium)
+                else RecoveryTime(stage.recoverAfterMs)
+            }
+            if (!compare && canCompare) {
+                TextButton(onClick = toggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.cloud_compare))
+                }
+            } else if (stage.ended != null) {
+                TextButton(onClick = again, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.cloud_retry))
                 }
             }
         }

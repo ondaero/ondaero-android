@@ -159,6 +159,53 @@ object Sync {
     val tasks: StateFlow<List<Task>> = _tasks
     /** The hub's lists, in their order; none from a hub of protocol 2 or with no hub. */
     val lists: StateFlow<List<TaskList>> = _lists
+    private val _layouts = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val layouts: StateFlow<Map<String, Boolean>> = _layouts
+    // Only the sync worker modifies this queue. It belongs to the signed-in person.
+    private val pendingLayouts = mutableMapOf<String, Boolean>()
+    private var layoutSync = false
+
+    private fun readLayouts(data: JSONObject?): Map<String, Boolean> {
+        if (data == null) return emptyMap()
+        return data.keys().asSequence().mapNotNull { id ->
+            when (data.optString(id)) {
+                "board" -> id to true
+                "list" -> id to false
+                else -> null
+            }
+        }.toMap()
+    }
+
+    private fun sendLayout(id: String, board: Boolean) {
+        teamRequest("layout_set", mapOf("list_id" to id, "layout" to if (board) "board" else "list"))
+    }
+
+    fun chooseLayout(id: String, board: Boolean) {
+        val person = _me.value?.id ?: return
+        worker.execute {
+            if (person != _me.value?.id || id in heldNow().lists || _lists.value.none { it.id == id }) return@execute
+            _layouts.value = _layouts.value + (id to board)
+            if (layoutSync) {
+                pendingLayouts[id] = board
+                if (_status.value == Status.Online) sendLayout(id, board)
+            }
+            keep()
+        }
+    }
+
+    private fun receiveLayout(message: JSONObject) {
+        val id = message.optString("list_id")
+        if (!layoutSync || _lists.value.none { it.id == id }) return
+        val board = when (message.optString("layout")) {
+            "board" -> true
+            "list" -> false
+            else -> return
+        }
+        if (pendingLayouts[id]?.let { it != board } == true) return
+        pendingLayouts.remove(id)
+        _layouts.value = _layouts.value + (id to board)
+        keep()
+    }
     /** Devices asking to join, waiting for this owner's yes or no. */
     val joins: StateFlow<List<JoinRequest>> = _joins
 
@@ -381,6 +428,7 @@ object Sync {
                     else -> _teamReply.value = message
                 }
             }
+            "team_layout_changed" -> receiveLayout(message)
             "team_plan_changed" -> if (planListed) readPlanChange(message)
             "team_invites_changed" -> teamRequest("invites_list")
             "welcome" -> {
@@ -414,28 +462,43 @@ object Sync {
                 } else {
                     _timer.value = server
                 }
+                val previousPerson = _me.value?.id
+                readPeople(message)
+                if (previousPerson != _me.value?.id) {
+                    pendingLayouts.clear()
+                    _layouts.value = emptyMap()
+                }
+                val roles = if (message.has("spaces")) _spaces.value.associate { it.id to it.role } else null
+                val writable = message.optJSONArray("lists")?.let {
+                    val visible = mergeLists(listsOf(it), roles)
+                    _lists.value = LocalTasks.withHeldLists(visible, _lists.value, heldNow())
+                    visible.filter { l -> roles == null || l.spaceId == null || roles[l.spaceId] in setOf("owner", "editor") }
+                        .mapTo(hashSetOf()) { l -> l.id }
+                }
                 synchronized(unsent) {
-                    val (tasks, still) = TaskOutbox.merge(tasksOf(message.getJSONArray("tasks"), _tasks.value), _tasks.value, unsent)
-                    // The phone's own tasks, held back until the person says whether they move (LocalTasks).
+                    val (tasks, still) = TaskOutbox.merge(tasksOf(message.getJSONArray("tasks"), _tasks.value), _tasks.value, unsent, writable)
                     _tasks.value = LocalTasks.withHeld(tasks, _tasks.value, heldNow())
                     unsent.clear()
                     unsent.putAll(still)
                     publishPendingTasks()
                 }
-                message.optJSONArray("lists")?.let {
-                    _lists.value = LocalTasks.withHeldLists(mergeLists(listsOf(it)), _lists.value, heldNow())
-                }
                 // Lists deleted here that the hub has not heard of yet stay gone, with their tasks.
                 synchronized(unsentListDeletes) {
-                    val (store, still) = TaskListOps.merge(_lists.value, _tasks.value, unsentListDeletes)
+                    val (store, still) = TaskListOps.merge(_lists.value, _tasks.value, unsentListDeletes, writable)
                     _lists.value = store.lists
                     _tasks.value = store.tasks
+                    listRequests.clear()
                     unsentListDeletes.clear()
                     unsentListDeletes.putAll(still)
                 }
-                readPeople(message)
+                layoutSync = message.optJSONObject("team_capabilities")?.optBoolean("list_layouts") == true
+                val visibleIds = _lists.value.mapTo(hashSetOf()) { it.id } - heldNow().lists
+                pendingLayouts.keys.retainAll(visibleIds)
+                _layouts.value = (_layouts.value + readLayouts(message.optJSONObject("layouts")) + pendingLayouts)
+                    .filterKeys { it in visibleIds }
                 welcomedCapabilities(TeamCapabilities.of(message.optJSONObject("team_capabilities")))
                 sendUnsentLists()
+                if (layoutSync) pendingLayouts.forEach { (id, board) -> sendLayout(id, board) }
                 message.optJSONObject("settings")?.let { _shared.value = sharedOf(it) }
                 message.optJSONArray("focus_log")?.let { log ->
                     _focusLog.value = (0 until log.length()).map { focusOf(log.getJSONObject(it)) }
@@ -504,7 +567,9 @@ object Sync {
                             unsentColumns.remove(list.id)
                         }
                     }
-                    _lists.value = (_lists.value.filter { it.id != list.id } + list).sortedBy { it.position }
+                    if (!synchronized(unsentLists) { list.id in unsentLists }) {
+                        _lists.value = (_lists.value.filter { it.id != list.id } + list).sortedBy { it.position }
+                    }
                 } else {
                     // A list deleted (here or elsewhere): its tasks go with it; the hub's task deletes follow.
                     val id = message.optString("id")
@@ -517,6 +582,7 @@ object Sync {
                 if (message.getString("op") == "delete") {
                     settle(message.getString("id"), message.optLong("updated_ms"))
                     _tasks.value = _tasks.value.filter { it.id != message.getString("id") }
+                    pruneTaskState()
                 } else {
                     val json = message.getJSONObject("task")
                     val mine = _tasks.value.firstOrNull { it.id == json.optString("id") }
@@ -601,8 +667,7 @@ object Sync {
                     // This person left the space: its lists and tasks go from here; the hub sends no deletes.
                     if (person == _me.value?.id) {
                         val gone = _lists.value.filter { it.spaceId == space }.map { it.id }.toSet()
-                        _lists.value = _lists.value.filter { it.spaceId != space }
-                        _tasks.value = _tasks.value.filter { it.listId !in gone }
+                        gone.forEach { dropList(it) }
                         _spaces.value = _spaces.value.filter { it.id != space }
                         _members.value = _members.value.filter { it.spaceId != space }
                     }
@@ -887,6 +952,21 @@ object Sync {
     fun addColumn(list: TaskList, name: String) =
         setColumns(list) { BoardColumns.added(it, UUID.randomUUID().toString(), name) }
 
+    fun shiftColumn(list: TaskList, id: String, right: Boolean) {
+        val current = _lists.value.firstOrNull { it.id == list.id } ?: return
+        if (_capabilities.value?.boardColumns != true || !TeamWire.writableList(current, _spaces.value, false)) return
+        val next = BoardColumns.shifted(current.columns, id, right)
+        if (current.columns == next) return
+        val first = current.columns.first().id
+        // Unassigned tasks follow the first slot by default. Bind them before that slot changes.
+        if (first != next.first().id) {
+            _tasks.value.filter { it.listId == current.id && it.columnId == null }.forEach { task ->
+                moveToColumn(task, first)
+            }
+        }
+        setColumns(current) { BoardColumns.shifted(it, id, right) }
+    }
+
     fun renameColumn(list: TaskList, id: String, name: String) = setColumns(list) { BoardColumns.renamed(it, id, name) }
 
     fun deleteColumn(list: TaskList, id: String) = setColumns(list) { BoardColumns.removed(it, id) }
@@ -895,8 +975,9 @@ object Sync {
     fun moveToColumn(task: Task, columnId: String) = change(task) { it.copy(columnId = columnId) }
 
     /** The hub's lists, with this phone's changes it has not taken yet kept on top. */
-    private fun mergeLists(server: List<TaskList>): List<TaskList> = synchronized(unsentLists) {
-        val mine = _lists.value.filter { it.id in unsentLists }
+    private fun mergeLists(server: List<TaskList>, roles: Map<String, String>?): List<TaskList> = synchronized(unsentLists) {
+        val mine = _lists.value.filter { it.id in unsentLists &&
+            (roles == null || it.spaceId == null || roles[it.spaceId] == "owner" || roles[it.spaceId] == "editor") }
         val kept = mine.filter { local -> server.none { it.id == local.id && it.updatedMs >= local.updatedMs } }
         unsentLists.retainAll(kept.map { it.id }.toSet())
         unsentColumns.retainAll(unsentLists)
@@ -938,10 +1019,7 @@ object Sync {
     fun deleteList(list: TaskList): Int {
         val gone = TaskListOps.tasksOf(_tasks.value, list.id).size
         dropList(list.id)
-        synchronized(unsentLists) {
-            unsentLists.remove(list.id)
-            unsentColumns.remove(list.id)
-        }
+
         val own = synchronized(heldLock) {
             (list.id in held.lists).also { if (it) held = held.copy(lists = held.lists - list.id) }
         }
@@ -955,12 +1033,30 @@ object Sync {
         return gone
     }
 
+    private fun pruneTaskState() {
+        val visible = _tasks.value.mapTo(hashSetOf()) { it.id }
+        _comments.value = _comments.value.filterKeys { it in visible }
+        planRequests.entries.removeIf { it.value.first !in visible }
+        synchronized(planLock) {
+            planPending = planPending.filterKeys { it in visible }
+            planSnapshot = planSnapshot.filterKeys { it in visible }
+        }
+        publishPlans()
+    }
+
     /** A list and its tasks gone from the phone, and their changes not sent yet with them. */
     private fun dropList(id: String) {
+        _layouts.value = _layouts.value - id
+        worker.execute { pendingLayouts.remove(id) }
+        synchronized(unsentLists) {
+            unsentLists.remove(id)
+            unsentColumns.remove(id)
+        }
         val store = TaskListOps.withoutList(_lists.value, _tasks.value, id)
         val gone = _tasks.value.filter { it.listId == id }.map { it.id }.toSet()
         _lists.value = store.lists
         _tasks.value = store.tasks
+        if (gone.isNotEmpty()) pruneTaskState()
         if (gone.isNotEmpty()) synchronized(unsent) {
             gone.forEach { unsent.remove(it) }
             publishPendingTasks()
@@ -1187,7 +1283,7 @@ object Sync {
             }
             Plans.Queued.Drop -> synchronized(planLock) { planPending = emptyMap() }
         }
-        publishPlans()
+        pruneTaskState()
     }
 
     /** The snapshot kept for the person now known (a person's plans are never shown to another). */
@@ -1225,6 +1321,9 @@ object Sync {
      * the hub's capabilities); the tasks and their unsent changes stay for that hub until cleared.
      */
     private fun dropIdentity() {
+        _layouts.value = emptyMap()
+        pendingLayouts.clear()
+        layoutSync = false
         _me.value = null
         me = null
         reached = null
@@ -1382,6 +1481,9 @@ object Sync {
                 .put("spaces", JSONArray(_spaces.value.map(::spaceJson)))
                 .put("members", JSONArray(_members.value.map(::memberJson)))
                 .put("lists", JSONArray(_lists.value.map(::listJson)))
+                .put("layouts", JSONObject(_layouts.value.mapValues { if (it.value) "board" else "list" }))
+                .put("pending_layouts", JSONObject(pendingLayouts.mapValues { if (it.value) "board" else "list" }))
+                .put("layout_sync", layoutSync)
                 .put("team_capabilities", _capabilities.value?.json() ?: JSONObject.NULL)
                 .put("settings", JSONObject().put("focus_quiet", _shared.value.focusQuiet)
                     .put("battery_low", _shared.value.batteryLow).put("battery_full", _shared.value.batteryFull)
@@ -1423,6 +1525,9 @@ object Sync {
             // Who this phone was at a hub counts only while it is paired there.
             if (Hub.configured(app)) {
                 readPeople(json)
+                _layouts.value = readLayouts(json.optJSONObject("layouts"))
+                pendingLayouts.putAll(readLayouts(json.optJSONObject("pending_layouts")))
+                layoutSync = json.optBoolean("layout_sync")
                 _capabilities.value = json.optJSONObject("team_capabilities")?.let(TeamCapabilities::of)
                 loadPlans()
                 publishPlans()

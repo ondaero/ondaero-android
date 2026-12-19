@@ -3,6 +3,10 @@
 
 package com.ondaero.android.ui
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.foundation.layout.isImeVisible
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
@@ -47,7 +52,11 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,6 +108,7 @@ class Words(private val context: Context, private val clock: TaskPrefs.Clock) {
     private val locale: Locale = context.resources.configuration.locales[0]
     private val short = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
     private val long = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)
+    private val calendar = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "dMMMy"), locale)
     private val month = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
     private val h24 = when (clock) {
         TaskPrefs.Clock.System -> DateFormat.is24HourFormat(context)
@@ -117,6 +127,11 @@ class Words(private val context: Context, private val clock: TaskPrefs.Clock) {
     }
 
     fun longDay(date: LocalDate): String = long.format(date).replaceFirstChar { it.titlecase(locale) }
+
+    fun calendarDate(date: LocalDate): String = calendar.format(date)
+
+    fun weekday(date: LocalDate): String =
+        date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale).trimEnd('.').replaceFirstChar { it.titlecase(locale) }
 
     fun month(date: LocalDate): String = month.format(date).replaceFirstChar { it.titlecase(locale) }
 
@@ -155,10 +170,24 @@ fun PlannerTopBar(
     settings: () -> Unit,
     menu: (@Composable () -> Unit)? = null,
 ) {
-    AppTopBar(title, subtitle, back) {
-        IconButton(search) { Icon(Icons.Rounded.Search, stringResource(R.string.pl_search)) }
-        IconButton(settings) { Icon(Icons.Rounded.Settings, stringResource(R.string.pl_settings)) }
-        menu?.invoke()
+    val palette = LocalPalette.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(back) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pl_back), tint = palette.secondary)
+        } else IconButton(search) {
+            Icon(Icons.Rounded.Search, stringResource(R.string.pl_search), tint = palette.secondary)
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = palette.secondary)
+        }
+        if (back != null && menu == null) IconButton(search) {
+            Icon(Icons.Rounded.Search, stringResource(R.string.pl_search), tint = palette.secondary)
+        }
+        if (menu != null) menu() else IconButton(settings) {
+            Icon(Icons.Rounded.Settings, stringResource(R.string.pl_settings), tint = palette.secondary)
+        }
     }
 }
 
@@ -176,7 +205,10 @@ fun PlannerTaskRow(
     complete: (Sync.Task) -> Unit,
     open: (Sync.Task) -> Unit,
     delete: (Sync.Task) -> Unit,
+    offer: (String, (() -> Unit)?) -> Unit,
     modifier: Modifier = Modifier,
+    swipeEnabled: Boolean = true,
+    boardActions: Boolean = false,
 ) {
     val palette = LocalPalette.current
     val today = LocalDate.now()
@@ -185,36 +217,92 @@ fun PlannerTaskRow(
     val plans by Sync.personalPlans.collectAsStateWithLifecycle()
     // My day is personal: never read the shared plan_day here.
     val day = Sync.plannerTask(task, plans).planDay
-    var revealed by remember(task.id) { mutableStateOf(false) }
+    val planned = day == today.toString()
+    val canPlan = Sync.canSetPlan(task)
+    val planLabel = stringResource(if (planned) R.string.swipe_unplan else R.string.swipe_plan)
+    val feedback = stringResource(if (planned) R.string.swipe_removed else R.string.swipe_added)
+    val toggleDay: () -> Unit = {
+        val next = today.toString().takeUnless { planned }
+        if (Sync.canSetPlan(task) && Sync.setPlan(task, next)) {
+            offer(feedback) {
+                val current = Sync.tasks.value.firstOrNull { it.id == task.id }
+                if (current != null && Sync.canSetPlan(current) &&
+                    Sync.plannerTask(current, Sync.personalPlans.value).planDay == next
+                ) Sync.setPlan(current, day)
+            }
+        }
+    }
     var menu by remember(task.id) { mutableStateOf(false) }
     // The long press's "Move to column": the menu then lists the columns of the task's list.
     var pickingColumn by remember(task.id) { mutableStateOf(false) }
     val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
     val board = TaskViews.listOf(task, lists)?.takeIf { BoardColumns.shown(it, capabilities) }
     val haptics = rememberHaptics()
-    val threshold = with(LocalDensity.current) { 48.dp.toPx() }
+    val threshold = with(LocalDensity.current) { 76.dp.toPx() }
+    var travel by remember(task.id) { mutableStateOf(0f) }
+    val offset by animateFloatAsState(travel, if (travel == 0f) tween(170) else snap(), label = "swipe")
+    val finish by rememberUpdatedState<(TaskGestures.Swipe) -> Unit> { action ->
+        when (action) {
+            TaskGestures.Swipe.MyDay -> toggleDay()
+            TaskGestures.Swipe.Complete -> complete(task)
+        }
+    }
     val openLabel = stringResource(R.string.task_gesture_open)
     val completeLabel = stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete)
     val deleteLabel = stringResource(R.string.pl_delete)
     // Deleting never asks: the host shows Undo for a few seconds instead.
-    val remove = { revealed = false; menu = false; delete(task) }
-    Column(modifier.fillMaxWidth()) {
+    val remove = { menu = false; delete(task) }
+    Box(modifier.fillMaxWidth().clip(Ui.rowShape)) {
+        if (offset != 0f) {
+            val right = offset > 0f
+            val armed = kotlin.math.abs(offset) >= threshold
+            val tint = if (right) palette.good else palette.accent
+            Box(Modifier.matchParentSize(), contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd) {
+                Column(
+                    Modifier.width(with(LocalDensity.current) { kotlin.math.abs(offset).toDp() })
+                        .fillMaxHeight().clip(Ui.rowShape)
+                        .background(tint.copy(alpha = if (armed) 0.23f else 0.10f)),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(if (right) Icons.Rounded.CheckCircle else Icons.Rounded.WbSunny,
+                        null, tint = tint, modifier = Modifier.size(20.dp))
+                    if (kotlin.math.abs(offset) >= threshold * 0.85f) {
+                        Text(if (right) completeLabel else planLabel, color = palette.text,
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
         Box {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = Ui.rowHeight).clip(Ui.rowShape)
-                    .pointerInput(task.id, threshold) {
-                        var travel = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { travel = 0f },
-                            onDragEnd = { revealed = TaskGestures.actionsAfterSwipe(revealed, travel, threshold) },
-                        ) { change, amount ->
-                            change.consume()
-                            travel += amount
+                    .pointerInput(task.id, task.done, day, viewOnly, canPlan, threshold, swipeEnabled) {
+                        if (!swipeEnabled) return@pointerInput
+                        try {
+                            detectHorizontalDragGestures(
+                                onDragCancel = { travel = 0f },
+                                onDragEnd = {
+                                    val action = TaskGestures.swipe(travel, threshold, !viewOnly, canPlan)
+                                    travel = 0f
+                                    if (action != null) finish(action)
+                                },
+                            ) { change, amount ->
+                                change.consume()
+                                val wasArmed = kotlin.math.abs(travel) >= threshold
+                                val limit = threshold * 1.55f
+                                travel = (travel + amount).coerceIn(if (canPlan) -limit else 0f, if (viewOnly) 0f else limit)
+                                if (!wasArmed && kotlin.math.abs(travel) >= threshold) haptics(Feel.Tick)
+                            }
+                        } finally {
+                            travel = 0f
                         }
                     }
+                    .graphicsLayer { translationX = offset }
                     .semantics {
                         customActions = buildList {
                             add(CustomAccessibilityAction(openLabel) { open(task); true })
+                            if (canPlan) add(CustomAccessibilityAction(planLabel) { toggleDay(); true })
                             if (!viewOnly) {
                                 add(CustomAccessibilityAction(completeLabel) { complete(task); true })
                                 add(CustomAccessibilityAction(deleteLabel) { remove(); true })
@@ -231,7 +319,8 @@ fun PlannerTaskRow(
                     Icon(
                         if (task.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                         stringResource(if (task.done) R.string.pl_reopen else R.string.pl_complete),
-                        tint = if (viewOnly) palette.secondary else palette.accent,
+                        tint = if (task.done) palette.good else palette.secondary.copy(alpha = 0.65f),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
@@ -240,7 +329,7 @@ fun PlannerTaskRow(
                         color = if (task.done) palette.secondary else palette.text,
                         textDecoration = if (task.done) TextDecoration.LineThrough else null,
                     )
-                    val list = if (showList) TaskViews.listOf(task, lists)?.name ?: stringResource(R.string.pl_default_list) else null
+                    val list = if (showList) TaskViews.listOf(task, lists)?.taskPath(lists, spaces) ?: stringResource(R.string.pl_default_list) else null
                     val due = words.due(task)
                     val late = !task.done && task.dueDate?.let(TaskFields::dateOf)?.isBefore(today) == true
                     val extra = task.pinned || task.subtasks.isNotEmpty() || task.tags.isNotEmpty() || task.assigneeIds.isNotEmpty() || task.attachments.isNotEmpty()
@@ -255,9 +344,11 @@ fun PlannerTaskRow(
                             if (task.subtasks.isNotEmpty()) Meta(Icons.Rounded.Checklist, "${task.subtasks.count { it.done }}/${task.subtasks.size}", palette.secondary)
                             if (task.attachments.isNotEmpty()) Meta(Icons.Rounded.AttachFile, "${task.attachments.size}", palette.secondary)
                             val device = task.tags.firstOrNull(::isDeviceTag)
-                            if (device != null) Text(stringResource(if (device == PC_TAG) R.string.device_pc else R.string.device_phone),
+                            if (device != null) {
+                                Text(stringResource(if (device == PC_TAG) R.string.device_pc else R.string.device_phone),
                                 Modifier.background(palette.accent.copy(alpha = 0.13f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                            }
                             task.tags.filterNot(::isDeviceTag).take(3).forEach { Text("#$it", style = MaterialTheme.typography.labelMedium.copy(color = palette.accent), maxLines = 1) }
                             if (task.assigneeIds.isNotEmpty()) {
                                 val people by com.ondaero.android.Sync.members.collectAsStateWithLifecycle()
@@ -265,9 +356,50 @@ fun PlannerTaskRow(
                             }
                         }
                     }
+                    if (boardActions) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (canPlan) IconButton(toggleDay) {
+                                Icon(Icons.Rounded.WbSunny, planLabel, tint = if (planned) palette.accent else palette.secondary)
+                            }
+                            if (!viewOnly) {
+                                var schedule by remember(task.id) { mutableStateOf<Draft?>(null) }
+                                IconButton({ schedule = draftOf(task, today) }) {
+                                    Icon(Icons.Rounded.Event, stringResource(R.string.pl_due),
+                                        tint = if (task.dueDate == null) palette.secondary else palette.accent)
+                                }
+                                schedule?.let { pending ->
+                                    androidx.compose.material3.AlertDialog(
+                                        onDismissRequest = { schedule = null },
+                                        title = { Text(stringResource(R.string.pl_due)) },
+                                        text = {
+                                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                DueControls(pending, words, today) { date, time ->
+                                                    schedule = pending.copy(dueDate = date, dueTime = time)
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            androidx.compose.material3.TextButton({
+                                                Sync.change(task) { it.copy(dueDate = pending.dueDate, dueTime = pending.dueTime) }
+                                                schedule = null
+                                            }) { Text(stringResource(R.string.pl_save)) }
+                                        },
+                                        dismissButton = {
+                                            androidx.compose.material3.TextButton({ schedule = null }) { Text(stringResource(R.string.pl_cancel)) }
+                                        },
+                                    )
+                                }
+                                AssigneeRow(task, task.assigneeIds, compact = true) { ids ->
+                                    val added = ids - task.assigneeIds.toSet()
+                                    val removed = task.assigneeIds - ids.toSet()
+                                    Sync.change(task) { it.copy(assigneeIds = (it.assigneeIds - removed.toSet() + added).distinct()) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            // The long press: the same three actions as the swipe and the sheet.
+            // Long press keeps all actions available without swiping.
             DropdownMenu(menu, { menu = false; pickingColumn = false }) {
                 if (pickingColumn && board != null) {
                     val current = BoardColumns.columnOf(task, board.columns)
@@ -281,6 +413,8 @@ fun PlannerTaskRow(
                     return@DropdownMenu
                 }
                 DropdownMenuItem({ Text(openLabel) }, onClick = { menu = false; open(task) })
+                if (canPlan) DropdownMenuItem({ Text(planLabel) }, onClick = { menu = false; toggleDay() },
+                    leadingIcon = { Icon(Icons.Rounded.WbSunny, null) })
                 if (!viewOnly && board != null && board.columns.size > 1) {
                     DropdownMenuItem({ Text(stringResource(R.string.pl_move_to_column)) }, onClick = { pickingColumn = true },
                         leadingIcon = { Icon(Icons.Rounded.ViewColumn, null) })
@@ -290,19 +424,6 @@ fun PlannerTaskRow(
                         leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) })
                     DropdownMenuItem({ Text(deleteLabel, color = palette.danger) }, onClick = remove,
                         leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = palette.danger) })
-                }
-            }
-        }
-        if (revealed) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { revealed = false; open(task) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(openLabel) }
-                if (!viewOnly) {
-                    TextButton(onClick = { revealed = false; complete(task) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(completeLabel) }
-                    TextButton(onClick = remove, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp), tint = palette.danger)
-                        Spacer(Modifier.width(4.dp))
-                        Text(deleteLabel, color = palette.danger)
-                    }
                 }
             }
         }
@@ -331,6 +452,7 @@ data class Target(val listId: String?, val dueDate: LocalDate? = null, val myDay
 fun QuickAdd(
     target: Target,
     lists: List<Sync.TaskList>,
+    workspace: String?,
     text: String,
     onText: (String) -> Unit,
     words: Words,
@@ -339,9 +461,10 @@ fun QuickAdd(
     retarget: (Target) -> Unit,
     added: (Sync.Task) -> Unit,
     modifier: Modifier = Modifier,
+    suggest: (() -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
-    var needsDestination by remember { mutableStateOf(false) }
+    var needsDestination by remember(workspace, target.listId) { mutableStateOf(false) }
     var needsTitle by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     // A reminder picked before saving, as a moment on this phone's clock; it is reset after each task.
@@ -350,17 +473,29 @@ fun QuickAdd(
     val spaces by Sync.spaces.collectAsStateWithLifecycle()
     val who by Sync.person.collectAsStateWithLifecycle()
     val standalone = !Hub.configured(LocalContext.current) && who == null
-    val candidates = lists.filter { TeamWire.writableList(it, spaces, standalone) }
-    val destination = TeamWire.captureDestination(target.listId, lists, spaces, standalone)
+    val candidates = workspaceLists(lists, workspace).filter { TeamWire.writableList(it, spaces, standalone) }
+    // In a team with several writable boards, ask for one explicitly before sending.
+    val requested = when {
+        workspace == null -> target.listId
+        target.listId != null -> target.listId
+        workspace.isEmpty() -> candidates.firstOrNull { it.default }?.id
+        else -> candidates.singleOrNull()?.id
+    }
+    val destination = TeamWire.captureDestination(requested, lists, spaces, standalone)?.takeIf { id ->
+        workspace == null || candidates.any { it.id == id }
+    }
     val listName = if (destination == null) stringResource(R.string.pl_capture_destination)
-        else candidates.firstOrNull { it.id == destination }?.name ?: stringResource(R.string.pl_default_list)
+        else candidates.firstOrNull { it.id == destination }?.taskPath(lists, spaces) ?: stringResource(R.string.pl_default_list)
     val capture = captureTask(text, LocalDate.now(), device)
     var literal by remember { mutableStateOf(false) }
     val send = {
         if (text.isBlank()) needsTitle = true
-        else {
+        else if (destination == null) {
+            choosing = candidates.isNotEmpty()
+            needsDestination = true
+        } else {
             val parsed = if (literal) Capture(text.trim(), null, null, listOfNotNull(device)) else capture
-            val task = Sync.quickAddTask(parsed.title, target.listId, (parsed.date ?: target.dueDate)?.toString(),
+            val task = Sync.quickAddTask(parsed.title, destination, (parsed.date ?: target.dueDate)?.toString(),
                 LocalDate.now().toString().takeIf { target.myDay }, remind, parsed.time, parsed.tags)
             if (task == null) needsDestination = true
             else {
@@ -373,8 +508,16 @@ fun QuickAdd(
             }
         }
     }
-    Column(modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+    var focused by remember { mutableStateOf(false) }
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    androidx.compose.runtime.LaunchedEffect(imeVisible) {
+        if (!imeVisible && focused && !choosing) focusManager.clearFocus()
+    }
+    val expanded = focused || choosing || text.isNotEmpty() || remind != null || needsDestination || needsTitle
+    Column(modifier.fillMaxWidth().glass(RoundedCornerShape(if (expanded) 20.dp else 30.dp))
+        .padding(horizontal = 6.dp, vertical = 4.dp)) {
+        if (expanded) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 Text(
                     stringResource(R.string.pl_quick_in, listName), style = MaterialTheme.typography.labelMedium,
@@ -392,7 +535,7 @@ fun QuickAdd(
                         DropdownMenuItem({ Text(stringResource(R.string.pl_capture_no_access)) }, onClick = {}, enabled = false)
                     }
                     choices.forEach { list ->
-                        DropdownMenuItem({ Text(list.name) }, onClick = {
+                        DropdownMenuItem({ Text(list.taskPath(lists, spaces)) }, onClick = {
                             choosing = false
                             needsDestination = false
                             retarget(target.copy(listId = list.id.ifEmpty { null }))
@@ -416,27 +559,8 @@ fun QuickAdd(
                 Icon(Icons.Rounded.WbSunny, stringResource(R.string.pl_my_day), tint = palette.accent, modifier = Modifier.size(18.dp))
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(
-                text, { onText(it); if (it.isNotBlank()) needsTitle = false else literal = false },
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
-                textStyle = MaterialTheme.typography.bodyLarge,
-                cursorBrush = SolidColor(palette.accent),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-                decorationBox = { inner ->
-                    if (text.isEmpty()) Text(stringResource(R.string.pl_quick_hint), style = MaterialTheme.typography.bodyLarge,
-                        color = palette.secondary)
-                    inner()
-                },
-            )
-            IconButton(send, modifier = Modifier.background(palette.accent.copy(alpha = 0.14f), CircleShape)) {
-                Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.pl_add), tint = palette.accent)
-            }
-        }
         // The reminder, chosen right here while typing: later today, this evening, tomorrow morning.
-        if (text.isNotBlank() || remind != null) {
+        if (expanded) {
             val now = java.time.LocalDateTime.now()
             val later = now.plusHours(3).withMinute(0).withSecond(0).withNano(0).takeIf { it.hour in 8..22 && it.toLocalDate() == now.toLocalDate() }
             val evening = TaskViews.thisEvening(now, prefs.eveningHour)
@@ -467,8 +591,33 @@ fun QuickAdd(
                 }
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                text, { onText(it); if (it.isNotBlank()) needsTitle = false else literal = false },
+                modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused = it.isFocused }.padding(horizontal = 12.dp, vertical = 14.dp),
+                textStyle = MaterialTheme.typography.bodyLarge,
+                cursorBrush = SolidColor(palette.accent),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                decorationBox = { inner ->
+                    if (text.isEmpty()) Text(stringResource(R.string.pl_quick_hint), style = MaterialTheme.typography.bodyLarge,
+                        color = palette.secondary)
+                    inner()
+                },
+            )
+            if (text.isBlank() && !expanded) {
+                if (suggest != null) IconButton(suggest) {
+                    Icon(Icons.Outlined.AutoAwesome, stringResource(R.string.pl_add_from_lists), tint = palette.accent)
+                } else IconButton({ focus.requestFocus() }) {
+                    Icon(Icons.Rounded.Add, stringResource(R.string.pl_add), tint = palette.accent)
+                }
+            } else IconButton(send, modifier = Modifier.background(palette.accent.copy(alpha = 0.14f), CircleShape)) {
+                Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.pl_add), tint = palette.accent)
+            }
+        }
         if (needsDestination) {
-            Text(stringResource(R.string.pl_capture_no_access), color = palette.danger)
+            Text(stringResource(if (candidates.isEmpty()) R.string.pl_capture_no_access else R.string.pl_capture_destination), color = palette.danger)
         }
         if (needsTitle) {
             Text(stringResource(R.string.pl_quick_needs_title), color = palette.danger,

@@ -16,17 +16,19 @@ data class TeamCapabilities(
     val listDelete: Boolean = false,
     /** The hub keeps lists' board columns and tasks' `column_id` (see [BoardColumns]). */
     val boardColumns: Boolean = false,
+    val boardInvites: Boolean = false,
     /** The hub takes the `profile` op (name and e-mail of this person). */
     val profile: Boolean = false,
     /** The hub makes person invites (`person_invite_create`). */
     val personInvites: Boolean = false,
     /** An account hub (cloud): a device is its account's, signs in by e-mail; no hub owner. */
     val account: Boolean = false,
+    val spaceManage: Boolean = false,
 ) {
     fun json(): JSONObject = JSONObject().put("team", team).put("personal_plan", personalPlan)
         .put("invite_email", inviteEmail).put("assistant_chat", assistantChat).put("list_delete", listDelete)
-        .put("board_columns", boardColumns).put("profile", profile).put("person_invites", personInvites)
-        .put("account", account)
+        .put("board_invites", boardInvites).put("board_columns", boardColumns).put("profile", profile).put("person_invites", personInvites)
+        .put("account", account).put("space_manage", spaceManage)
 
     companion object {
         val NONE = TeamCapabilities()
@@ -35,7 +37,8 @@ data class TeamCapabilities(
         fun of(json: JSONObject?): TeamCapabilities = if (json == null) NONE else TeamCapabilities(
             team = json.optBoolean("team"), personalPlan = json.optBoolean("personal_plan"),
             inviteEmail = json.optBoolean("invite_email"), assistantChat = json.optBoolean("assistant_chat"),
-            listDelete = json.optBoolean("list_delete"), boardColumns = json.optBoolean("board_columns"),
+            spaceManage = json.optBoolean("space_manage"), listDelete = json.optBoolean("list_delete"), boardColumns = json.optBoolean("board_columns"),
+            boardInvites = json.optBoolean("board_invites"),
             profile = json.optBoolean("profile"), personInvites = json.optBoolean("person_invites"),
             account = json.optBoolean("account"),
         )

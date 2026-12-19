@@ -4,7 +4,12 @@ package com.ondaero.android
 internal object TaskGestures {
     fun needsDismissDecision(dirty: Boolean, finishing: Boolean): Boolean = dirty && !finishing
 
-    /** A swipe only toggles the actions strip; it never changes the task. */
-    fun actionsAfterSwipe(revealed: Boolean, dragPx: Float, thresholdPx: Float): Boolean =
-        if (kotlin.math.abs(dragPx) >= thresholdPx && thresholdPx > 0f) !revealed else revealed
+    enum class Swipe { Complete, MyDay }
+
+    fun swipe(travel: Float, threshold: Float, editable: Boolean, canPlan: Boolean): Swipe? = when {
+        threshold <= 0f -> null
+        travel >= threshold && editable -> Swipe.Complete
+        travel <= -threshold && canPlan -> Swipe.MyDay
+        else -> null
+    }
 }

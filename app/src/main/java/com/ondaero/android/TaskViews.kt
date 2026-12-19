@@ -13,13 +13,26 @@ import java.time.ZoneId
  */
 object TaskViews {
 
+    /** Selecting another day in the three-day strip keeps its first day in place. */
+    internal fun calendarDays(
+        day: LocalDate, mode: TaskPrefs.CalendarMode, first: DayOfWeek, threeDayOffset: Int,
+    ): List<LocalDate> {
+        val (start, count) = when (mode) {
+            TaskPrefs.CalendarMode.Schedule -> day to 14
+            TaskPrefs.CalendarMode.Day -> day to 1
+            TaskPrefs.CalendarMode.ThreeDays -> day.minusDays(threeDayOffset.toLong()) to 3
+            TaskPrefs.CalendarMode.Week -> weekStart(day, first) to 7
+        }
+        return List(count) { start.plusDays(it.toLong()) }
+    }
+
     /** Schedule skips unused dates, except the current anchor and today, which provide navigation feedback. */
     internal fun showScheduleDay(date: LocalDate, anchor: LocalDate, today: LocalDate, hasItems: Boolean): Boolean =
         hasItems || date == anchor || date == today
 
-    /** The list a task is in: its own, or the default when it has none (or one this phone does not know). */
+    /** The list a task is in: its own, or the default only when no list was specified. */
     fun listOf(task: Sync.Task, lists: List<Sync.TaskList>): Sync.TaskList? =
-        lists.firstOrNull { it.id == task.listId } ?: lists.firstOrNull { it.default }
+        if (task.listId.isNullOrEmpty()) lists.firstOrNull { it.default } else lists.firstOrNull { it.id == task.listId }
 
     fun inList(tasks: List<Sync.Task>, list: Sync.TaskList?, lists: List<Sync.TaskList>): List<Sync.Task> =
         if (list == null) tasks else tasks.filter { listOf(it, lists)?.id == list.id }
@@ -47,6 +60,22 @@ object TaskViews {
         val leftOver = task.planDay?.let(TaskFields::dateOf)?.isBefore(today) == true
         leftOver || (due != null && !due.isAfter(today.plusDays(1)))
     }.sortedWith(byDue)
+
+    /** The picker never offers a completed task or one already visible on Today, including carried pins. */
+    fun availableForToday(tasks: List<Sync.Task>, today: LocalDate): List<Sync.Task> {
+        val shown = myDay(tasks, today, false).mapTo(hashSetOf()) { it.id }
+        return tasks.filter { !it.done && it.id !in shown }.distinctBy { it.id }
+    }
+
+    fun filterForToday(tasks: List<Sync.Task>, lists: List<Sync.TaskList>, query: String, listId: String?): List<Sync.Task> {
+        val text = query.trim()
+        return tasks.filter { task ->
+            val list = listOf(task, lists)
+            (listId == null || list?.id == listId) && (text.isEmpty() ||
+                task.title.contains(text, ignoreCase = true) || task.note.contains(text, ignoreCase = true) ||
+                list?.name?.contains(text, ignoreCase = true) == true)
+        }
+    }
 
     /** The next seven days from `from`, each with its open tasks due then (the first takes what is late). */
     fun week(tasks: List<Sync.Task>, from: LocalDate): List<Pair<LocalDate, List<Sync.Task>>> =

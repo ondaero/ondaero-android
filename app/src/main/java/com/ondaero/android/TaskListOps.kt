@@ -33,7 +33,7 @@ object TaskListOps {
         standalone: Boolean,
         capabilities: TeamCapabilities?,
     ): Boolean = when {
-        builtIn(list) || list.default -> false
+        builtIn(list) || list.default || list.spaceId?.startsWith("board:") == true -> false
         standalone -> true
         viewOnly(list, spaces) -> false
         else -> capabilities?.listDelete == true
@@ -60,8 +60,9 @@ object TaskListOps {
         lists: List<Sync.TaskList>,
         tasks: List<Sync.Task>,
         pending: Map<String, Long>,
+        writableLists: Set<String>? = null,
     ): Pair<Store, Map<String, Long>> {
-        val still = pending.filterKeys { id -> lists.any { it.id == id } }
+        val still = pending.filterKeys { id -> (writableLists == null || id in writableLists) && lists.any { it.id == id } }
         val keptLists = lists.filter { it.id !in still }
         val keptTasks = tasks.filter { it.listId == null || it.listId !in still }
         return Store(keptLists, keptTasks) to still

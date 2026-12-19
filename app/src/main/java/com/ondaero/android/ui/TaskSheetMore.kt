@@ -4,6 +4,7 @@
 package com.ondaero.android.ui
 
 import android.net.Uri
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -86,35 +87,42 @@ fun Avatar(name: String, id: String, size: Int = 28) {
 
 /** Who the task is given to: anyone in its space who may change tasks. Shown only in a space of more than one. */
 @Composable
-fun AssigneeRow(task: Sync.Task, chosen: List<String>, change: (List<String>) -> Unit) {
+fun AssigneeRow(task: Sync.Task, chosen: List<String>, compact: Boolean = false, change: (List<String>) -> Unit) {
     val members by Sync.members.collectAsStateWithLifecycle()
     val me by Sync.person.collectAsStateWithLifecycle()
     val people = remember(members, task.listId) { Sync.assignable(task) }
-    if (people.size < 2) return
+    if (people.isEmpty() || (!compact && people.size < 2)) return
     var open by remember { mutableStateOf(false) }
     val palette = LocalPalette.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Person, null, tint = palette.secondary)
-        Spacer(Modifier.width(14.dp))
-        if (chosen.isEmpty()) {
-            Text(stringResource(R.string.pl_assign), style = MaterialTheme.typography.bodyLarge, color = palette.secondary,
-                modifier = Modifier.weight(1f))
+    Row(if (compact) Modifier else Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
+        if (compact) {
+            IconButton({ open = true }) {
+                Icon(Icons.Rounded.Person, stringResource(R.string.pl_assign),
+                    tint = if (chosen.isEmpty()) palette.secondary else palette.accent)
+            }
         } else {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                chosen.forEach { id ->
-                    val person = people.firstOrNull { it.personId == id }
-                    Avatar(person?.name ?: "?", id)
-                }
-                if (chosen.size == 1) {
-                    val one = people.firstOrNull { it.personId == chosen[0] }
-                    Text(if (chosen[0] == me?.id) stringResource(R.string.pl_assigned_me) else one?.name.orEmpty(),
-                        style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Rounded.Person, null, tint = palette.secondary)
+            Spacer(Modifier.width(14.dp))
+            if (chosen.isEmpty()) {
+                Text(stringResource(R.string.pl_assign), style = MaterialTheme.typography.bodyLarge, color = palette.secondary,
+                    modifier = Modifier.weight(1f))
+            } else {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    chosen.forEach { id ->
+                        val person = people.firstOrNull { it.personId == id }
+                        Avatar(person?.name ?: "?", id)
+                    }
+                    if (chosen.size == 1) {
+                        val one = people.firstOrNull { it.personId == chosen[0] }
+                        Text(if (chosen[0] == me?.id) stringResource(R.string.pl_assigned_me) else one?.name.orEmpty(),
+                            style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
         Box {
             DropdownMenu(open, { open = false }) {
-                people.forEach { person ->
+                people.distinctBy { it.personId }.forEach { person ->
                     val on = person.personId in chosen
                     DropdownMenuItem(
                         { Text(if (person.personId == me?.id) "${person.name} (${stringResource(R.string.pl_assigned_me)})" else person.name) },
@@ -166,7 +174,17 @@ fun TagsRow(tags: List<String>, text: String, onText: (String) -> Unit, change: 
 
 /** Subtasks: tick off, remove, add on Enter; kept with the task and saved with it. */
 @Composable
-fun SubtasksBlock(items: List<Sync.Subtask>, text: String, onText: (String) -> Unit, change: (List<Sync.Subtask>) -> Unit) {
+internal fun TaskSection(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
+    val palette = LocalPalette.current
+    androidx.compose.material3.HorizontalDivider(color = palette.secondary.copy(alpha = 0.25f))
+    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(18.dp), tint = palette.accent)
+        Text(title, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall, color = palette.text)
+    }
+}
+
+@Composable
+fun SubtasksBlock(items: List<Sync.Subtask>, viewOnly: Boolean, text: String, onText: (String) -> Unit, change: (List<Sync.Subtask>) -> Unit) {
     val palette = LocalPalette.current
     val add = {
         change(withSubtask(items, text))
@@ -174,22 +192,37 @@ fun SubtasksBlock(items: List<Sync.Subtask>, text: String, onText: (String) -> U
     }
     Column {
         val done = items.count { it.done }
-        SectionTitle(if (items.isEmpty()) stringResource(R.string.pl_subtasks)
+        TaskSection(Icons.Rounded.CheckCircle, if (items.isEmpty()) stringResource(R.string.pl_subtasks)
             else stringResource(R.string.pl_subtasks_count, done, items.size))
-        items.forEach { item ->
+        if (items.isNotEmpty()) androidx.compose.material3.LinearProgressIndicator(
+            progress = { done.toFloat() / items.size }, modifier = Modifier.fillMaxWidth(), color = palette.accent)
+        items.forEach { item -> androidx.compose.runtime.key(item.id) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ change(items.map { if (it.id == item.id) it.copy(done = !it.done) else it }) }) {
                     Icon(if (item.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                         stringResource(R.string.pl_complete), tint = if (item.done) palette.accent else palette.secondary)
                 }
-                Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                    color = if (item.done) palette.secondary else palette.text,
-                    textDecoration = if (item.done) TextDecoration.LineThrough else null)
+                var label by remember { mutableStateOf(item.title) }
+                LaunchedEffect(item.title) {
+                    if (label.trim() != item.title) label = item.title
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    label, { input ->
+                        label = input
+                        if (input.isNotBlank()) change(items.map { if (it.id == item.id) it.copy(title = input.trim()) else it })
+                    },
+                    Modifier.weight(1f).onFocusChanged { if (!it.isFocused) label = item.title }.padding(vertical = 12.dp),
+                    readOnly = viewOnly, singleLine = true,
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = if (item.done) palette.secondary else palette.text,
+                        textDecoration = if (item.done) TextDecoration.LineThrough else null),
+                )
                 IconButton({ change(items.filter { it.id != item.id }) }) {
                     Icon(Icons.Rounded.Close, stringResource(R.string.pl_remove_subtask, item.title), tint = palette.secondary)
                 }
             }
-        }
+        } }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = palette.secondary.copy(alpha = 0.5f),
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp))
@@ -257,7 +290,7 @@ fun FilesBlock(task: Sync.Task) {
         }
     }
     Column {
-        SectionTitle(stringResource(R.string.pl_files))
+        TaskSection(Icons.Rounded.AttachFile, stringResource(R.string.pl_files))
         task.attachments.forEach { file ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                 scope.launch {
@@ -310,7 +343,7 @@ fun CommentsBlock(task: Sync.Task) {
     }
     val comments = all[task.id].orEmpty()
     Column {
-        SectionTitle(stringResource(R.string.pl_comments))
+        TaskSection(Icons.Rounded.Person, stringResource(R.string.pl_comments))
         comments.forEach { comment ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Avatar(comment.byName, comment.by)

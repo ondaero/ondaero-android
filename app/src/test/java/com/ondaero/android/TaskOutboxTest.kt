@@ -7,6 +7,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskOutboxTest {
+    @Test fun reconnectAfterRevocationDoesNotMoveAnEditToPersonal() {
+        val edit = task("work", 10).copy(listId = "removed")
+        val mine = task("mine", 7).copy(listId = "inbox")
+        val pending = mapOf<String, Long?>("work" to null, "mine" to null)
+        val visible = setOf("inbox")
+        val (tasks, still) = TaskOutbox.merge(emptyList(), listOf(edit, mine), pending, visible)
+        assertEquals(listOf(mine), tasks)
+        assertEquals(setOf("mine"), still.keys)
+        val server = edit.copy(title = "viewer copy", updatedMs = 5)
+        assertEquals(listOf(server), TaskOutbox.merge(listOf(server), emptyList(), mapOf("work" to 12L), visible).first)
+        assertEquals(listOf(server), TaskOutbox.merge(listOf(server), listOf(edit), pending, visible).first)
+        val lists = listOf(Sync.TaskList("inbox", "Inbox", 0, true, 0))
+        assertEquals(null, TaskViews.listOf(edit, lists))
+        assertEquals("inbox", TaskViews.listOf(edit.copy(listId = null), lists)?.id)
+    }
+
     private fun task(id: String, updated: Long, title: String = id) = Sync.Task(id, title, false, 1, updated)
 
     @Test

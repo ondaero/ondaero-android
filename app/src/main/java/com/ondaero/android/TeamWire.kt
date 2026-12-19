@@ -63,13 +63,13 @@ object TeamWire {
 
     /** The space a task is in: its list's, else the default list's. */
     fun spaceOf(task: Sync.Task, lists: List<Sync.TaskList>, spaces: List<Sync.Space>): Sync.Space? {
-        val list = lists.firstOrNull { it.id == task.listId } ?: lists.firstOrNull { it.default }
+        val list = TaskViews.listOf(task, lists)
         return spaces.firstOrNull { it.id == list?.spaceId }
     }
 
     /** Everyone in a task's space who may be given it (owners and editors). */
     fun assignable(task: Sync.Task, lists: List<Sync.TaskList>, spaces: List<Sync.Space>, members: List<Sync.Member>) =
-        spaceOf(task, lists, spaces)?.let { space -> members.filter { it.spaceId == space.id && it.role != "viewer" } }
+        spaceOf(task, lists, spaces)?.let { space -> members.filter { (it.spaceId == space.id || it.spaceId == "board:${task.listId}") && it.role != "viewer" } }
             .orEmpty()
 
     /**

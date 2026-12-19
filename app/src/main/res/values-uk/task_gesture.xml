@@ -1,3 +1,7 @@
 <resources>
     <string name="task_gesture_open">Відкрити</string>
+    <string name="swipe_plan">У мій день</string>
+    <string name="swipe_unplan">Прибрати</string>
+    <string name="swipe_added">Додано до «Мого дня»</string>
+    <string name="swipe_removed">Прибрано з «Мого дня»</string>
 </resources>

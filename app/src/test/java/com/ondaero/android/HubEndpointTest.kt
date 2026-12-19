@@ -18,6 +18,15 @@ class HubEndpointTest {
             assertNull(it, HubEndpoint.parse(it))
         }
     }
+    @Test fun qrOnlyPrefillsRecognizableServerAddresses() {
+        listOf("https://nas", "hub.example.org", "192.0.2.10:47801", "[fd00::1]:443").forEach {
+            assertEquals(HubEndpoint.parse(it), HubEndpoint.fromQr(it))
+            assertNotNull(HubEndpoint.fromQr(it))
+        }
+        listOf("unknown", "ABCD-EFGH-IJKL", "https://hub.test/path", "http://hub.test", "https://user@hub.test",
+            "ondaero://join?c=ABCD", "wifi:S:example").forEach { assertNull(it, HubEndpoint.fromQr(it)) }
+    }
+
     @Test fun pinsMustBeFullSha256() {
         assertEquals("ab".repeat(32), HubEndpoint.pin(List(32) { "AB" }.joinToString(":")))
         assertNull(HubEndpoint.pin("aa:01"))

@@ -19,7 +19,7 @@
     <string name="ob_self_connect">Підключитися до власного сервера</string>
     <string name="ob_self_connect_about">Хаб уже працює вдома чи на роботі.</string>
     <string name="ob_self_install">Встановити новий сервер</string>
-    <string name="ob_self_install_about">Покрокова інструкція: Docker, Raspberry Pi або NAS.</string>
+    <string name="ob_self_install_about">Docker, Raspberry Pi або NAS.</string>
 
     <string name="ob_new_step1">На комп’ютері, який стане хабом, встановіть Docker і завантажте compose.yaml Ondaero Hub.</string>
     <string name="ob_new_step2">У цій теці запустіть його:</string>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="team_actions">Управление · %1$s</string>
+    <string name="team_rename">Переименовать пространство</string>
+    <string name="team_delete">Удалить пространство</string>
+    <string name="team_removal">У всех участников исчезнут списки (%1$d), задачи (%2$d), комментарии и файлы. Отменить нельзя. Для подтверждения введите название\n%3$s</string>
+    <string name="team_changed">Удаление не выполнено. Обновите пространство и повторите попытку.</string>
+</resources>

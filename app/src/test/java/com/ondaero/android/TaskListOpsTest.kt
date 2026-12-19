@@ -53,8 +53,8 @@ class TaskListOpsTest {
         val tasks = listOf(task("a", "shop", done = true), task("b", "shop"), task("c", "tasks", done = true),
             task("d", null, done = true), task("e", "gone", done = true))
         assertEquals(listOf("a"), TaskListOps.completed(tasks, lists[1], lists).map { it.id })
-        // The default list holds the tasks with no list, or with one that is no longer there.
-        assertEquals(listOf("c", "d", "e"), TaskListOps.completed(tasks, lists[0], lists).map { it.id })
+        // Clearing the inbox must never remove items belonging to a missing workspace.
+        assertEquals(listOf("c", "d"), TaskListOps.completed(tasks, lists[0], lists).map { it.id })
     }
 
     @Test
@@ -75,6 +75,10 @@ class TaskListOpsTest {
         assertEquals(listOf("tasks"), store.lists.map { it.id })
         assertEquals(listOf("b"), store.tasks.map { it.id })
         assertEquals(mapOf("shop" to 20L), still)
+        val (restored, dropped) = TaskListOps.merge(lists, tasks, still, setOf("tasks"))
+        assertEquals(lists, restored.lists)
+        assertEquals(tasks, restored.tasks)
+        assertTrue(dropped.isEmpty())
     }
 
     @Test

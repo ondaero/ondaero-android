@@ -69,6 +69,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -96,7 +98,6 @@ fun Page(
     content: LazyListScope.() -> Unit,
 ) {
     val status by Sync.status.collectAsStateWithLifecycle()
-    val palette = LocalPalette.current
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize().hazeSource(LocalHaze.current, zIndex = 1f),
@@ -105,38 +106,56 @@ fun Page(
     ) {
         item(key = "title") {
             AppTopBar(title, back = back) {
-                val (word, color) = when (status) {
-                    Sync.Status.Online -> stringResource(R.string.status_online) to palette.good
-                    Sync.Status.Connecting -> stringResource(R.string.status_connecting) to MaterialTheme.colorScheme.tertiary
-                    Sync.Status.NoServer -> stringResource(R.string.status_no_server) to palette.secondary
-                    Sync.Status.Refused -> stringResource(R.string.status_refused) to palette.danger
-                    Sync.Status.Removed -> stringResource(R.string.status_removed) to palette.danger
-                    Sync.Status.Off -> stringResource(R.string.status_off) to palette.secondary
-                }
-                StatusPill(word, color)
+                ConnectionStatus(status)
             }
         }
         content()
     }
 }
 
+@Composable
+internal fun ConnectionStatus(status: Sync.Status) {
+    val palette = LocalPalette.current
+    val (word, color) = when (status) {
+        Sync.Status.Online -> stringResource(R.string.status_online) to palette.good
+        Sync.Status.Connecting -> stringResource(R.string.status_connecting) to MaterialTheme.colorScheme.tertiary
+        Sync.Status.NoServer -> stringResource(R.string.status_no_server) to palette.secondary
+        Sync.Status.Refused -> stringResource(R.string.status_refused) to palette.danger
+        Sync.Status.Removed -> stringResource(R.string.status_removed) to palette.danger
+        Sync.Status.Off -> stringResource(R.string.status_off) to palette.secondary
+    }
+    StatusPill(word, color)
+}
+
 // Home
 
 @Composable
-fun HomeScreen(state: LazyListState, padding: PaddingValues) {
-    val devices by Sync.devices.collectAsStateWithLifecycle()
+internal fun HomeScreen(
+    state: LazyListState, padding: PaddingValues, configured: Boolean, status: Sync.Status,
+    devices: List<Sync.Device>, panel: @Composable () -> Unit,
+) {
+    val online = status == Sync.Status.Online
+    val focus by Sync.focusLog.collectAsStateWithLifecycle()
     val media by Sync.media.collectAsStateWithLifecycle()
     val own by MediaWatcher.now.collectAsStateWithLifecycle()
     val timer by Sync.timer.collectAsStateWithLifecycle()
     val transfers by com.ondaero.android.Transfers.list.collectAsStateWithLifecycle()
     val names = devices.associate { it.id to it.name }
     val playing = (listOfNotNull(own?.let { "me" to it }) + media.entries
-        .filter { it.key != Sync.me }.sortedByDescending { it.value.atMs }.map { it.key to it.value })
+        .filter { (id, _) -> online && id != Sync.me && devices.any { it.id == id && it.online } }
+        .sortedByDescending { it.value.atMs }.map { it.key to it.value })
         .distinctBy { it.first }
-    Page("Ondaero", state, padding) {
-        item(key = "timer") { TimerCard(timer, Modifier.animateItem()) }
-        item(key = "focus") { FocusCard(Modifier.animateItem()) }
-        item(key = "calendar") { CalendarCard(Modifier.animateItem()) }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
+        item(key = "connection") { panel() }
+        if (configured && devices.isNotEmpty()) {
+            item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title), Modifier.animateItem()) }
+            item(key = "devices") {
+                GlassCard(Modifier.animateItem(), rows = true) {
+                    val sorted = devices.distinctBy { it.id }.sortedWith(compareBy({ !it.online }, { it.name }))
+                    sorted.forEach { DeviceRow(it, online) }
+                }
+            }
+        }
         if (playing.isNotEmpty()) {
             item(key = "playing-title") { SectionTitle(stringResource(R.string.home_playing), Modifier.animateItem()) }
             items(playing, key = { "media:" + it.first }) { (device, item) ->
@@ -151,16 +170,9 @@ fun HomeScreen(state: LazyListState, padding: PaddingValues) {
             item(key = "transfers-title") { TransfersTitle(transfers, Modifier.animateItem()) }
             item(key = "transfers") { TransfersCard(transfers, Modifier.animateItem()) }
         }
-        item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title), Modifier.animateItem()) }
-        item(key = "devices") {
-            GlassCard(Modifier.animateItem(), rows = true) {
-                val sorted = devices.distinctBy { it.id }.sortedWith(compareBy({ !it.online }, { it.name }))
-                if (sorted.isEmpty()) {
-                    EmptyNote(stringResource(R.string.home_devices_empty), null)
-                }
-                sorted.forEach { DeviceRow(it) }
-            }
-        }
+        if (timer != null) item(key = "timer") { TimerCard(timer, Modifier.animateItem()) }
+        if (timer != null || focus.isNotEmpty()) item(key = "focus") { FocusCard(Modifier.animateItem()) }
+        item(key = "calendar") { CalendarCard(Modifier.animateItem()) }
     }
 }
 
@@ -219,26 +231,26 @@ private fun MusicCard(where: String, media: Sync.Media, modifier: Modifier, act:
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(null, Icons.Rounded.SkipPrevious) { act("previous") }
-            GlassButton(null, if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, prominent = true,
+            GlassButton(null, Icons.Rounded.SkipPrevious, controlLabel(R.string.pl_previous)) { act("previous") }
+            GlassButton(null, if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, controlLabel(R.string.link_play), prominent = true,
                 feel = Feel.Confirm) { act("play_pause") }
-            GlassButton(null, Icons.Rounded.SkipNext) { act("next") }
+            GlassButton(null, Icons.Rounded.SkipNext, controlLabel(R.string.pl_next)) { act("next") }
         }
     }
 }
 
 @Composable
-private fun DeviceRow(device: Sync.Device) {
+private fun DeviceRow(device: Sync.Device, connected: Boolean) {
     val palette = LocalPalette.current
     GlassRow(
         device.name,
-        stringResource(if (device.online) R.string.devices_online else R.string.devices_offline),
+        stringResource(if (!connected) R.string.link_unknown else if (device.online) R.string.devices_online else R.string.devices_offline),
         leading = {
             IconTile(if (device.kind == "phone") Icons.Rounded.Smartphone else Icons.Rounded.Laptop,
-                if (device.online) palette.accent else palette.secondary)
+                if (connected && device.online) palette.accent else palette.secondary)
         },
     ) {
-        device.battery?.let { level -> Battery(level, device.charging) }
+        if (connected) device.battery?.let { level -> Battery(level, device.charging) }
     }
 }
 
@@ -261,34 +273,41 @@ fun Battery(level: Int, charging: Boolean) {
     }
 }
 
+@Composable
+internal fun controlLabel(id: Int): Modifier {
+    val label = stringResource(id)
+    return Modifier.semantics { contentDescription = label }
+}
+
 // Remote
 
 @Composable
-fun RemoteScreen(state: LazyListState, padding: PaddingValues) {
+internal fun RemoteScreen(
+    state: LazyListState, padding: PaddingValues, computers: List<Sync.Device>,
+) {
     val palette = LocalPalette.current
-    val devices by Sync.devices.collectAsStateWithLifecycle()
     val media by Sync.media.collectAsStateWithLifecycle()
-    val computers = devices.filter { it.computer && it.id != Sync.me }.distinctBy { it.id }
-        .sortedWith(compareBy({ !it.online }, { it.name }))
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Presenter.target.value = null } }
-    Page(stringResource(R.string.pl_remote), state, padding) {
-        if (computers.isEmpty()) {
-            item(key = "empty") {
-                EmptyNote(stringResource(R.string.remote_empty), null)
-            }
+    LaunchedEffect(computers) {
+        val target = Presenter.target.value ?: return@LaunchedEffect
+        if (computers.none { it.id == target && it.runs("key") }) {
+            Presenter.target.value = null
         }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(Ui.gap)) {
         items(computers, key = { "pc:" + it.id }) { computer ->
-            val send = { name: String, args: Map<String, Any> -> Sync.command(computer.id, name, args) }
+            val send = { name: String, args: Map<String, Any> ->
+                if (Sync.status.value == Sync.Status.Online) Sync.command(computer.id, name, args)
+            }
             GlassCard(Modifier.animateItem()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(Icons.Rounded.Laptop, if (computer.online) palette.accent else palette.secondary, 44.dp)
+                    IconTile(Icons.Rounded.Laptop, palette.accent, 44.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(computer.name, style = MaterialTheme.typography.titleLarge)
                         val playing = media[computer.id]
                         Text(
                             when {
-                                !computer.online -> stringResource(R.string.devices_offline)
                                 playing != null -> "${playing.title}${if (playing.artist.isNotEmpty()) " — " + playing.artist else ""}"
                                 else -> stringResource(R.string.devices_online)
                             },
@@ -297,28 +316,37 @@ fun RemoteScreen(state: LazyListState, padding: PaddingValues) {
                         )
                     }
                 }
-                if (!computer.online) return@GlassCard
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    GlassButton(null, Icons.Rounded.SkipPrevious) { send("media", mapOf("action" to "previous")) }
-                    GlassButton(null, if (media[computer.id]?.playing == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        prominent = true, feel = Feel.Confirm) { send("media", mapOf("action" to "play_pause")) }
-                    GlassButton(null, Icons.Rounded.SkipNext) { send("media", mapOf("action" to "next")) }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    GlassButton(null, Icons.AutoMirrored.Rounded.VolumeDown) { send("volume", mapOf("step" to -10)) }
-                    GlassButton(null, Icons.AutoMirrored.Rounded.VolumeOff) { send("volume", mapOf("mute" to true)) }
-                    GlassButton(null, Icons.AutoMirrored.Rounded.VolumeUp) { send("volume", mapOf("step" to 10)) }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Windows lets no program switch Do Not Disturb; GNOME does.
-                    if (computer.kind == "gnome") {
-                        GlassButton(stringResource(R.string.remote_dnd), Icons.Rounded.DoNotDisturbOn) { send("dnd", mapOf("on" to true)) }
-                        GlassButton(null, Icons.Rounded.NotificationsActive) { send("dnd", mapOf("on" to false)) }
+                if (computer.runs("media")) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        GlassButton(null, Icons.Rounded.SkipPrevious, controlLabel(R.string.pl_previous)) { send("media", mapOf("action" to "previous")) }
+                        GlassButton(null, if (media[computer.id]?.playing == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, controlLabel(R.string.link_play),
+                            prominent = true, feel = Feel.Confirm) { send("media", mapOf("action" to "play_pause")) }
+                        GlassButton(null, Icons.Rounded.SkipNext, controlLabel(R.string.pl_next)) { send("media", mapOf("action" to "next")) }
                     }
-                    GlassButton(stringResource(R.string.remote_lock), Icons.Rounded.Lock, feel = Feel.Confirm) { send("lock", emptyMap()) }
+                }
+                if (computer.runs("volume")) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        GlassButton(null, Icons.AutoMirrored.Rounded.VolumeDown, controlLabel(R.string.link_vol_down)) { send("volume", mapOf("step" to -10)) }
+                        GlassButton(null, Icons.AutoMirrored.Rounded.VolumeOff, controlLabel(R.string.link_mute)) { send("volume", mapOf("mute" to true)) }
+                        GlassButton(null, Icons.AutoMirrored.Rounded.VolumeUp, controlLabel(R.string.link_vol_up)) { send("volume", mapOf("step" to 10)) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Windows lets no program switch Do Not Disturb; GNOME does.
+                    if (computer.kind == "gnome" && computer.runs("dnd")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassButton(stringResource(R.string.remote_dnd), Icons.Rounded.DoNotDisturbOn, Modifier.weight(1f)) {
+                                send("dnd", mapOf("on" to true))
+                            }
+                            GlassButton(null, Icons.Rounded.NotificationsActive, controlLabel(R.string.link_dnd_off)) {
+                                send("dnd", mapOf("on" to false))
+                            }
+                        }
+                    }
+                    if (computer.runs("lock")) GlassButton(stringResource(R.string.remote_lock), Icons.Rounded.Lock, Modifier.fillMaxWidth(), feel = Feel.Confirm) { send("lock", emptyMap()) }
                 }
                 RemoteExtras(computer)
             }

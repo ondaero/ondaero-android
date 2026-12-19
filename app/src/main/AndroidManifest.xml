@@ -74,9 +74,10 @@
 
         <!-- The QR scanner (the camera is asked for only when it opens), turning with the phone. -->
         <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:screenOrientation="fullSensor"
-            tools:replace="screenOrientation" />
+            android:name=".ui.JoinScanner"
+            android:theme="@style/zxing_CaptureTheme"
+            android:exported="false"
+            android:screenOrientation="fullSensor" />
 
         <!-- «Отправить на ПК» in the share sheet. -->
         <activity

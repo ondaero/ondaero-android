@@ -6,6 +6,12 @@ import com.ondaero.android.Sync
 import com.ondaero.android.TaskViews
 import java.time.LocalDate
 
+internal fun Sync.TaskList.taskPath(lists: List<Sync.TaskList>, spaces: List<Sync.Space>): String {
+    if (spaceId == null || spaceId == lists.firstOrNull { it.default }?.spaceId) return name
+    val team = spaces.firstOrNull { it.id == spaceId }?.name ?: return name
+    return "$team › $name"
+}
+
 internal const val PC_TAG = "ondaero-pc"
 internal const val PHONE_TAG = "ondaero-phone"
 internal fun isDeviceTag(tag: String) = tag == PC_TAG || tag == PHONE_TAG
@@ -58,3 +64,24 @@ internal fun captureTask(input: String, today: LocalDate, fallbackDevice: String
     val time = if (hour.isEmpty()) null else hour.padStart(2, '0') + ":" + minute
     return Capture(title.take(match.range.first).trimEnd(), date, time, tags)
 }
+
+// null includes every list. The empty key selects personal lists (space ids are nonempty).
+internal fun workspaceLists(lists: List<Sync.TaskList>, scope: String?): List<Sync.TaskList> {
+    val personal = lists.firstOrNull { it.default }?.spaceId
+    return when (scope) {
+        null -> lists
+        "" -> lists.filter { it.spaceId == null || it.spaceId == personal }
+        else -> lists.filter { it.spaceId == scope }
+    }
+}
+
+internal fun workspaceTasks(tasks: List<Sync.Task>, lists: List<Sync.TaskList>, scope: String?): List<Sync.Task> {
+    if (scope == null) return tasks
+    val ids = workspaceLists(lists, scope).mapTo(mutableSetOf()) { it.id }
+    return tasks.filter { if (it.listId.isNullOrEmpty()) scope.isEmpty() else it.listId in ids }
+}
+
+internal fun boardMembers(members: List<Sync.Member>, space: String, board: String): List<Sync.Member> =
+    members.filter { it.spaceId == space || it.spaceId == "board:$board" }
+        .sortedBy { it.spaceId.startsWith("board:") }
+        .distinctBy { it.personId }

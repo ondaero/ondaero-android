@@ -142,6 +142,7 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
     val cloud = Hub.isCloud(context) || capabilities?.account == true
 
     Page(stringResource(R.string.devices_title), state, padding, back = back) {
+        if (cloud && owner) item(key = "scan-pc") { PcLoginButton() }
         item(key = "profile-title") { SectionTitle(stringResource(R.string.profile_title)) }
         item(key = "profile") { ProfileCard(signOut = { leaving = true }, deleted = back) }
         item(key = "devices-title") { SectionTitle(stringResource(R.string.devices_title)) }
@@ -152,13 +153,10 @@ fun DevicesPage(state: LazyListState, padding: PaddingValues, back: () -> Unit) 
                 said?.let { Text(it, color = palette.danger, modifier = Modifier.rowInset()) }
             }
         }
-        if (cloud) {
-            item(key = "account-add") { Text(stringResource(R.string.account_add_device), color = palette.secondary) }
-        }
         if (owner) {
             item(key = "add") {
-                GlassButton(stringResource(R.string.devices_add), Icons.Rounded.Add, Modifier.fillMaxWidth(),
-                    prominent = true) {
+                GlassButton(stringResource(if (cloud) R.string.pc_invite else R.string.devices_add), Icons.Rounded.Add, Modifier.fillMaxWidth(),
+                    prominent = !cloud) {
                     act { Hub.invite(context)?.also { invite = it } != null }
                 }
             }

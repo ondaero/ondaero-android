@@ -13,6 +13,17 @@ class OnboardingTest {
     private val fp = "ab".repeat(32)
     private val hub = Onboarding.Target("Home", listOf("hub.test"), 47801, fp, setup = false, emailSignin = false)
 
+    @Test fun backingOutOfCloudRecoveryReturnsToTheSameEmailWithoutRequestingAnotherCode() {
+        val address = "owner@example.test"
+        val sent = Stage.AccountEmail(sentTo = address, recover = true)
+        val recovery = Stage.AccountEmail(typed = address, recover = true)
+        assertEquals(recovery, Onboarding.back(sent))
+        assertEquals(Stage.AccountEmail(typed = address), Onboarding.back(recovery))
+        assertEquals(Stage.AccountEmail(typed = address), Onboarding.back(Stage.AccountWait(address, "012345", "test", 123)))
+        assertFalse(Account.recoverable(122L, 123L))
+        assertTrue(Account.recoverable(123L, 123L))
+    }
+
     @Test fun welcomeOnlyOnTheFirstRunWithNoHubAndNoChoice() {
         assertTrue(Onboarding.showWelcome(configured = false, chose = false, keptFromHub = false))
         assertFalse(Onboarding.showWelcome(configured = true, chose = false, keptFromHub = false))
@@ -82,10 +93,10 @@ class OnboardingTest {
         assertEquals(Stage.Welcome, Onboarding.back(Stage.Cloud))
         assertEquals(Stage.Welcome, Onboarding.back(Stage.SelfHost))
         assertEquals(Stage.SelfHost, Onboarding.back(Stage.NewHub))
-        assertEquals(Stage.NewHub, Onboarding.back(Stage.Find(fromNewHub = true)))
-        assertEquals(Stage.SelfHost, Onboarding.back(Stage.Find()))
-        assertEquals(Stage.Find(true), Onboarding.back(Stage.Setup(hub), cameFromNewHub = true))
-        assertEquals(Stage.Find(false), Onboarding.back(Stage.SignIn(hub)))
+        assertEquals(Stage.NewHub, Onboarding.back(Stage.AfterInstall))
+        assertEquals(Stage.SelfHost, Onboarding.back(Stage.Setup(hub)))
+        assertEquals(Stage.AfterInstall, Onboarding.back(Stage.Setup(hub), cameFromNewHub = true))
+        assertEquals(Stage.SelfHost, Onboarding.back(Stage.SignIn(hub)))
         assertEquals(Stage.SignIn(hub), Onboarding.back(Stage.Code(hub, invited = true)))
         assertEquals(Stage.Email(hub), Onboarding.back(Stage.Email(hub, sentTo = "a@b.test")))
         assertEquals(Stage.SignIn(hub), Onboarding.back(Stage.Email(hub)))
@@ -93,7 +104,7 @@ class OnboardingTest {
     }
 
     @Test fun systemBackGoesToThePreviousStep() {
-        val back = Onboarding.BackAction.Go(Stage.Find(fromNewHub = true))
+        val back = Onboarding.BackAction.Go(Stage.AfterInstall)
         assertEquals(back, Onboarding.onBack(Stage.Setup(hub.copy(setup = true)), cameFromNewHub = true, busy = false, firstRun = true))
         assertEquals(Onboarding.BackAction.Go(Stage.SelfHost), Onboarding.onBack(Stage.NewHub, false, busy = false, firstRun = true))
         assertEquals(Onboarding.BackAction.Go(Stage.SignIn(hub)), Onboarding.onBack(Stage.Code(hub), false, busy = false, firstRun = false))
@@ -109,10 +120,10 @@ class OnboardingTest {
     }
 
     @Test fun selfHostLeadsBackThroughItsOwnScreen() {
-        // Your own server → Connect to my server → Find your hub, and Back the same way.
-        assertEquals(Stage.SelfHost, Onboarding.back(Stage.Find()))
+        // The address and scanner are on the first self-host screen.
+        assertEquals(Onboarding.BackAction.Go(Stage.SelfHost), Onboarding.onBack(Stage.SignIn(hub), false, busy = false, firstRun = false))
         // Your own server → Install a new server → the guide → Find your hub, and Back the same way.
-        assertEquals(Stage.NewHub, Onboarding.back(Stage.Find(fromNewHub = true)))
+        assertEquals(Stage.NewHub, Onboarding.back(Stage.AfterInstall))
         assertEquals(Stage.SelfHost, Onboarding.back(Stage.NewHub))
         assertEquals(Stage.Welcome, Onboarding.back(Stage.SelfHost))
     }
@@ -139,7 +150,7 @@ class OnboardingTest {
         assertFalse(Onboarding.showsBack(Stage.Welcome, busy = false))
         assertFalse(Onboarding.showsBack(Stage.Done("Home", 0), busy = false))
         assertFalse(Onboarding.showsBack(Stage.Email(hub), busy = true))
-        assertTrue(Onboarding.showsBack(Stage.Find(), busy = false))
+        assertTrue(Onboarding.showsBack(Stage.AfterInstall, busy = false))
         assertTrue(Onboarding.showsBack(Stage.NewHub, busy = false))
     }
 

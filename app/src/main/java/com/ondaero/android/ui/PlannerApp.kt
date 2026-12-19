@@ -11,11 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,37 +22,39 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,24 +66,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ondaero.android.CloudSettings
 import com.ondaero.android.Hub
 import com.ondaero.android.Onboarding
-import androidx.compose.material3.MaterialTheme
 import com.ondaero.android.R
+import com.ondaero.android.RemoteAccess
 import com.ondaero.android.Sync
 import com.ondaero.android.TaskPrefs
 import com.ondaero.android.UndoQueue
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.time.LocalDate
 
 object PlannerTabs {
     const val TODAY = 0
@@ -114,17 +117,26 @@ fun PlannerApp(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: MutableSt
 private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: MutableStateFlow<String?>,
     joinLink: MutableStateFlow<String?>) {
     val context = LocalContext.current
+    // Pairing survives network outages. Only adding or removing the saved hub changes the tab bar.
+    var paired by remember(context) { mutableStateOf(Hub.configured(context)) }
+    DisposableEffect(context) {
+        val prefs = Hub.prefs(context)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            paired = Hub.configured(context)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        paired = Hub.configured(context)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val prefs by TaskPrefs.prefs.collectAsStateWithLifecycle()
     val tasks by Sync.tasks.collectAsStateWithLifecycle()
     val lists by Sync.lists.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(prefs.start.ordinal) }
-    // Over the tabs: search, settings (and Ondaero's other settings), or the next seven days.
+    // Over the tabs: search, settings or the next seven days.
     var over by rememberSaveable { mutableStateOf<String?>(null) }
-    // The planner's gear opens the settings on Tasks; Devices' opens them at the top.
-    var settingsAtTasks by rememberSaveable { mutableStateOf(false) }
     val onboarding = remember(context) { context.getSharedPreferences("onboarding-ui", android.content.Context.MODE_PRIVATE) }
     // Getting started, full screen over the planner: Welcome on the first run (no hub, no earlier choice), or
-    // reopened from Settings and Devices, or a join link opened on the phone.
+    // reopened from Today and Settings, or a join link opened on the phone.
     var welcome by remember {
         mutableStateOf<Onboarding.Stage?>(Onboarding.Stage.Welcome.takeIf {
             Onboarding.showWelcome(Hub.configured(context), onboarding.getBoolean("offline_selected", false),
@@ -139,10 +151,10 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         welcome = null
         over = null
     }
-    fun connect() {
-        over = null
+    fun connect(stage: Onboarding.Stage = Onboarding.Stage.Welcome) {
+        if (over != "settings") over = null
         welcomeCode = ""
-        welcome = Onboarding.Stage.Welcome
+        welcome = stage
     }
     val link by joinLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
@@ -157,11 +169,33 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         welcome = Onboarding.Stage.Code(Onboarding.Target(ticket.name, ticket.hosts, ticket.port, ticket.fingerprint,
             setup = false, emailSignin = false, cloud = ticket.cloud), invited = true)
     }
+    var workspace by rememberSaveable { mutableStateOf<String?>(null) }
     var deviceFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var openList by rememberSaveable { mutableStateOf<String?>(null) }
+    val person by Sync.person.collectAsStateWithLifecycle()
+    // Keep the startup tab chosen in Settings. Restore only a list the current user can still see.
+    val listKey = person?.id?.takeIf { paired && it.isNotBlank() }?.let { "planner-list:" + Hub.fingerprint(context) + ":" + it }
+    var openList by rememberSaveable(listKey) {
+        mutableStateOf(listKey?.let { Hub.prefs(context).getString(it, null) })
+    }
+    LaunchedEffect(listKey, openList, lists) {
+        val id = openList
+        if (!id.isNullOrEmpty() && id != "all-tasks" && lists.none { it.id == id }) {
+            openList = null
+        } else if (listKey != null) {
+            val selected = id?.takeIf { it.isNotEmpty() && it != "all-tasks" }
+            val storage = Hub.prefs(context)
+            if (storage.getString(listKey, null) != selected) storage.edit().putString(listKey, selected).apply()
+        }
+    }
     var calendarDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var devicesPage by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(paired, tab) {
+        if (!paired) {
+            devicesPage = 0
+            if (tab == PlannerTabs.DEVICES) tab = PlannerTabs.TODAY
+        }
+    }
     var captureDraft by rememberSaveable { mutableStateOf("") }
     val pendingTasks by Sync.pendingTaskIds.collectAsStateWithLifecycle()
     var target by remember { mutableStateOf(Target(null)) }
@@ -177,10 +211,11 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     LaunchedEffect(request) {
         request?.let { (index, type) ->
             over = null
-            tab = index
-            if (index == PlannerTabs.DEVICES) devicesPage = 1
+            tab = if (index == PlannerTabs.DEVICES && !paired) PlannerTabs.TODAY else index
+            if (tab == PlannerTabs.DEVICES) devicesPage = 1
             asked.value = null
             if (type) {
+                if (tab == PlannerTabs.LISTS && openList == null) openList = "all-tasks"
                 delay(250)
                 runCatching { focus.requestFocus() }
             }
@@ -223,9 +258,15 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
 
     // Where a quick entry goes, from where the person is: Today puts it in My day, an open list keeps it there,
     // the calendar dates it for the day shown; otherwise the default list from the settings.
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
+    val workspaceScope = workspace.takeIf { over == "next7" || (tab == PlannerTabs.LISTS && openList == "all-tasks" && over == null) }
+    LaunchedEffect(spaces, workspace) {
+        if (!workspace.isNullOrEmpty() && spaces.none { it.id == workspace }) workspace = null
+    }
     val defaultList = prefs.defaultList?.takeIf { id -> lists.any { it.id == id } }
-    LaunchedEffect(tab, openList, calendarDay, defaultList, over) {
+    LaunchedEffect(tab, openList, calendarDay, defaultList, over, workspaceScope) {
         target = when {
+            workspaceScope != null -> Target(null)
             over == "next7" -> Target(defaultList)
             tab == PlannerTabs.TODAY -> Target(defaultList, myDay = true)
             tab == PlannerTabs.LISTS && openList != null && openList != "all-tasks" -> Target(openList!!.ifEmpty { null })
@@ -235,6 +276,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     }
 
     val act = PlannerActions(
+        workspace = workspaceScope, chooseWorkspace = { workspace = it },
         open = { opened = it.id },
         complete = { task ->
             val done = !task.done
@@ -248,7 +290,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
             offer(Undo(context.getString(R.string.pl_deleted_snack, task.title)) { Sync.restoreTask(task, stamp) })
         },
         search = { over = "search" },
-        settings = { settingsAtTasks = true; over = "settings" },
+        settings = { over = "settings" },
         offer = { text, back -> offer(Undo(text, back = back)) },
         addOn = { day ->
             target = target.copy(dueDate = day, myDay = false)
@@ -258,18 +300,28 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
 
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val ime = WindowInsets.isImeVisible
-    val planner = tab != PlannerTabs.DEVICES && over != "settings" && over != "more" && over != "search"
+    val overview = tab == PlannerTabs.LISTS && openList == null && over == null
+    var suggestions by rememberSaveable { mutableStateOf(false) }
+    fun home() {
+        focusManager.clearFocus()
+        over = null
+        openList = null
+        tab = PlannerTabs.LISTS
+    }
+    val planner = tab != PlannerTabs.DEVICES && over != "settings" && over != "search"
     var dockHeight by remember { mutableIntStateOf(0) }
     val dockInset = with(LocalDensity.current) { dockHeight.toDp() }
     val padding = PaddingValues(
         start = safe.calculateStartPadding(LayoutDirection.Ltr) + 16.dp,
         end = safe.calculateEndPadding(LayoutDirection.Ltr) + 16.dp,
         top = safe.calculateTopPadding() + 8.dp,
-        bottom = if (dockHeight > 0) dockInset + 12.dp else safe.calculateBottomPadding() + if (planner) 214.dp else 104.dp,
+        bottom = if (over == "settings") safe.calculateBottomPadding() + 16.dp
+            else if (dockHeight > 0) dockInset + 12.dp else safe.calculateBottomPadding() + 104.dp,
     )
 
     BackHandler(over != null) { over = null }
-    BackHandler(over == null && tab != prefs.start.ordinal && openList == null) { tab = prefs.start.ordinal }
+    BackHandler(over == null && !suggestions && opened == null && tab != PlannerTabs.LISTS && tab != prefs.start.ordinal) { home() }
+    BackHandler(overview && prefs.start.ordinal != PlannerTabs.LISTS) { tab = prefs.start.ordinal }
 
     welcome?.let { stage ->
         // Getting started is its own screen: no tab bar or quick entry. The keyboard lifts the whole step (its
@@ -282,20 +334,33 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
             bottom = if (ime) 12.dp else bars.calculateBottomPadding() + 16.dp,
         )
         Box(Modifier.fillMaxSize().imePadding()) {
-            Backdrop(depth = 0f, lift = { 0f })
-            OnboardingFlow(stage, full, startCode = welcomeCode, firstRun = !onboarding.getBoolean("offline_selected", false),
-                close = {
-                    chose()
-                    welcome = null
-                    welcomeCode = ""
-                    if (Hub.configured(context)) tab = PlannerTabs.TODAY
-                },
-                useHere = { continueOffline() })
+            PlannerTheme(true) {
+                Box(Modifier.fillMaxSize().background(LocalPalette.current.ground))
+                OnboardingFlow(stage, full, startCode = welcomeCode,
+                    firstRun = stage == Onboarding.Stage.Welcome && !onboarding.getBoolean("offline_selected", false),
+                    close = {
+                        chose()
+                        welcome = null
+                        welcomeCode = ""
+                        if (Hub.configured(context)) { over = null; tab = PlannerTabs.TODAY }
+                    },
+                    useHere = { continueOffline() })
+            }
         }
         return
     }
 
-    PlannerTheme(planner || over == "search" || opened != null) {
+    PlannerTheme(over != "settings" || opened != null) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val light = !LocalPalette.current.dark
+    androidx.compose.runtime.SideEffect {
+        context.findActivity()?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         if (LocalTaskSurface.current) Box(Modifier.fillMaxSize().background(LocalPalette.current.ground))
         else Backdrop(depth = tab.toFloat(), lift = {
@@ -307,24 +372,21 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                 "search" -> SearchScreen(padding, act, openList = { id ->
                     over = null; tab = PlannerTabs.LISTS; openList = id
                 }) { over = null }
-                "settings" -> PlannerSettings(padding, back = { over = null }, more = { over = "more" },
-                    ownHub = { connect() }, atTasks = settingsAtTasks) { settingsAtTasks = false }
-                "more" -> {
-                    BackHandler { over = "settings" }
-                    SettingsScreen(extra, padding, connect = { connect() }) { over = "settings" }
-                }
+                "settings" -> PlannerSettings(padding, back = { over = null }, connect = { connect(it) })
                 "next7" -> {
                     BackHandler { over = null }
                     Next7Screen(extra, padding, act) { over = null }
                 }
                 else -> when (shown) {
-                    PlannerTabs.TODAY -> TodayScreen(states[0], padding, act) { over = "next7" }
+                    PlannerTabs.TODAY -> TodayScreen(states[0], padding, act, paired, signIn = {
+                        connect(Onboarding.cloudCard(CloudSettings.ready(context)))
+                    }) { over = "next7" }
                     PlannerTabs.LISTS -> ListsScreen(states[1], padding, act, openList, deviceFilter, { deviceFilter = it }, { connect() }) { openList = it }
                     PlannerTabs.CALENDAR -> CalendarScreen(states[2], padding, act, LocalDate.parse(calendarDay)) {
                         calendarDay = it.toString()
                     }
-                    else -> DevicesTab(states[3], padding, devicesPage, { devicesPage = it }, connect = { connect() }) {
-                        settingsAtTasks = false; over = "settings"
+                    else -> DevicesTab(states[3], padding, devicesPage, { devicesPage = it }, connect = { connect(it) }) {
+                        over = "settings"
                     }
                 }
             }
@@ -338,7 +400,9 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
 
         JoinPrompt()
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { dockHeight = it.height }.imePadding()
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { dockHeight = it.height }
+            .background(if (over == "settings") androidx.compose.ui.graphics.Color.Transparent else shade)
+            .imePadding()
             .windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp, vertical = 8.dp)) {
             val entry = undos.current
             AnimatedVisibility(entry != null, enter = slideInVertically { it } + fadeIn(), exit = fadeOut()) {
@@ -369,37 +433,51 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                     Modifier.fillMaxWidth().padding(bottom = 8.dp).glass(RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.secondary)
             }
-            if (planner) {
-                QuickAdd(target, lists, captureDraft, { captureDraft = it }, words, focus,
-                    device = deviceFilter.takeIf { tab == PlannerTabs.LISTS && openList == "all-tasks" && over == null }, retarget = { target = it }, added = { task ->
-                    val name = lists.firstOrNull { it.id == task.listId }?.name ?: lists.firstOrNull { it.default }?.name
-                        ?: context.getString(R.string.pl_default_list)
-                    val standalone = Sync.standalonePlan(task)
-                    offer(Undo(context.getString(if (standalone) R.string.pl_capture_local else R.string.pl_capture_pending, name),
-                        task.id.takeUnless { standalone }, name) {
-                        Sync.tasks.value.firstOrNull { it.id == task.id }?.let { Sync.deleteTask(it) }
-                    })
-                }, modifier = Modifier.padding(bottom = 8.dp))
+            if (planner && !overview) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!ime) IconButton(::home) {
+                        Icon(Icons.Outlined.Home, stringResource(R.string.pl_lists_title), tint = LocalPalette.current.accent)
+                    }
+                    QuickAdd(target, lists, workspaceScope, captureDraft, { captureDraft = it }, words, focus,
+                        device = deviceFilter.takeIf { tab == PlannerTabs.LISTS && openList == "all-tasks" && over == null }, retarget = { target = it }, added = { task ->
+                        val name = lists.firstOrNull { it.id == task.listId }?.name ?: lists.firstOrNull { it.default }?.name
+                            ?: context.getString(R.string.pl_default_list)
+                        val standalone = Sync.standalonePlan(task)
+                        offer(Undo(context.getString(if (standalone) R.string.pl_capture_local else R.string.pl_capture_pending, name),
+                            task.id.takeUnless { standalone }, name) {
+                            Sync.tasks.value.firstOrNull { it.id == task.id }?.let { Sync.deleteTask(it) }
+                        })
+                    }, modifier = Modifier.weight(1f), suggest = if (tab == PlannerTabs.TODAY && over == null) ({ suggestions = true }) else null)
+                }
             }
-            if (!ime) {
+            if (!ime && (overview || (tab == PlannerTabs.DEVICES && over == null))) {
                 GlassTabBar(
-                    listOf(
-                        Icons.Rounded.WbSunny to stringResource(R.string.pl_tab_today),
-                        Icons.AutoMirrored.Rounded.List to stringResource(R.string.pl_tab_lists),
+                    listOfNotNull(
+                        if (overview) Icons.Rounded.WbSunny to stringResource(R.string.pl_my_day)
+                        else Icons.Outlined.Home to stringResource(R.string.pl_tab_lists),
+                        Icons.Outlined.DateRange to stringResource(R.string.pl_cal_week),
+                        Icons.Outlined.CheckCircle to stringResource(R.string.pl_all_tasks),
                         Icons.Rounded.CalendarMonth to stringResource(R.string.pl_tab_calendar),
-                        Icons.Rounded.Devices to stringResource(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400) R.string.task_link_short else R.string.pl_tab_devices),
+                        if (paired) Icons.Rounded.Devices to stringResource(R.string.task_link_short) else null,
                     ),
-                    tab,
+                    if (overview) -1 else 4,
                     { index ->
-                        over = null
                         focusManager.clearFocus()
-                        if (index == tab && index == PlannerTabs.LISTS) openList = null
-                        tab = index
+                        when (index) {
+                            0 -> if (overview) tab = PlannerTabs.TODAY else home()
+                            1 -> { home(); over = "next7" }
+                            2 -> { tab = PlannerTabs.LISTS; openList = "all-tasks" }
+                            3 -> tab = PlannerTabs.CALENDAR
+                            4 -> if (tab == PlannerTabs.DEVICES) home() else tab = PlannerTabs.DEVICES
+                        }
                     },
                 )
             }
         }
-
+        if (suggestions) {
+            val plans by Sync.personalPlans.collectAsStateWithLifecycle()
+            AddFromLists(tasks.map { Sync.plannerTask(it, plans) }, lists, words, LocalDate.now()) { suggestions = false }
+        }
         val task = tasks.firstOrNull { it.id == opened }
         if (task != null) {
             TaskSheet(task, lists, close = { opened = null }, completed = act.complete, deleted = act.delete)
@@ -420,7 +498,7 @@ private fun DevicesTab(
     padding: PaddingValues,
     page: Int,
     choose: (Int) -> Unit,
-    connect: () -> Unit,
+    connect: (Onboarding.Stage) -> Unit,
     settings: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -428,40 +506,43 @@ private fun DevicesTab(
     val start = padding.calculateStartPadding(direction)
     val end = padding.calculateEndPadding(direction)
     val inner = PaddingValues(start = start, end = end, top = 8.dp, bottom = padding.calculateBottomPadding())
+    val status by Sync.status.collectAsStateWithLifecycle()
+    val configured = Hub.configured(context)
     val pairing = rememberLazyListState()
     val remote = rememberLazyListState()
-    // Measure navigation before the scroll viewport. No guessed height or controls painted over the page.
+    if (page == 2) {
+        BackHandler { choose(0) }
+        if (configured) DevicesPage(pairing, padding) { choose(0) }
+        else LaunchedEffect(Unit) { choose(0) }
+        return
+    }
+    val devices by Sync.devices.collectAsStateWithLifecycle()
+    val computers = if (configured) RemoteAccess.computers(status, devices, Sync.me) else emptyList()
+    val showRemote = page == 1 && computers.isNotEmpty()
+    // Old shortcuts and saved navigation may still request the remote after a disconnect.
+    LaunchedEffect(page, showRemote) {
+        if (page == 1 && !showRemote) {
+            choose(0)
+            state.scrollToItem(0)
+        }
+    }
+    val title = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400)
+        R.string.task_link_short else R.string.pl_tab_devices
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         Column(Modifier.fillMaxWidth().padding(start = start, end = end),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = page == 0, onClick = { choose(0) },
-                    label = { Text(stringResource(R.string.pl_overview)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp))
-                FilterChip(selected = page == 1, onClick = { choose(1) },
-                    label = { Text(stringResource(R.string.pl_remote)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+            AppTopBar(stringResource(title)) {
+                if (configured) ConnectionStatus(status)
+                IconButton(settings) { Icon(Icons.Rounded.Settings, stringResource(R.string.pl_settings)) }
             }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val configured = Hub.configured(context)
-                FilterChip(selected = page == 2, onClick = { if (configured) choose(2) else connect() },
-                    label = {
-                        Text(stringResource(if (configured) R.string.pl_manage_pairing else R.string.pl_pair_device))
-                    }, modifier = Modifier.heightIn(min = 48.dp))
-                TextButton(onClick = settings, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                    Icon(Icons.Rounded.Settings, contentDescription = null)
-                    Text(stringResource(R.string.pl_settings), Modifier.padding(start = 6.dp))
-                }
+            if (computers.isNotEmpty()) {
+                PlannerSegments(listOf(stringResource(R.string.pl_overview), stringResource(R.string.pl_remote)), page, choose)
             }
         }
-        if (page == 2) BackHandler { choose(0) }
         Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-            when (page) {
-                0 -> HomeScreen(state, inner)
-                1 -> RemoteScreen(remote, inner)
-                else -> if (Hub.configured(context)) DevicesPage(pairing, inner) { choose(0) }
-                    else LaunchedEffect(Unit) { choose(0); connect() }
+            if (showRemote) RemoteScreen(remote, inner, computers)
+            else HomeScreen(state, inner, configured, status, devices) {
+                LinkPanel(configured, status, connect, manage = { choose(2) })
             }
         }
     }

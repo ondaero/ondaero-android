@@ -30,6 +30,7 @@
     <string name="pl_sort_due">По сроку</string>
     <string name="pl_sort_added">По дате добавления</string>
     <string name="pl_sort_title">По названию</string>
+    <string name="pl_filters">Фильтры</string>
     <string name="pl_filter_all">Все</string>
     <string name="pl_filter_dated">Со сроком</string>
     <string name="pl_filter_undated">Без срока</string>
@@ -48,7 +49,8 @@
     <string name="pl_cal_today">Сегодня</string>
     <string name="pl_cal_all_day">Весь день</string>
     <string name="pl_cal_nothing">Сроков нет</string>
-    <string name="pl_cal_source">Задачи Ondaero со сроком</string>
+    <string name="pl_cal_pick">Выбрать дату</string>
+    <string name="pl_cal_busy">%1$s, есть задачи или события</string>
     <string name="pl_previous">Назад</string>
     <string name="pl_next">Вперёд</string>
     <string name="pl_done_snack">Выполнено: %1$s</string>
@@ -194,6 +196,8 @@
     <string name="pl_column">Колонка</string>
     <string name="pl_column_empty">Нет задач</string>
     <string name="pl_column_actions">Действия с колонкой: %1$s</string>
+    <string name="pl_shift_left">Сдвинуть колонку влево</string>
+    <string name="pl_shift_right">Сдвинуть колонку вправо</string>
     <string name="pl_rename_column">Переименовать колонку</string>
     <string name="pl_delete_column">Удалить колонку</string>
     <string name="pl_delete_column_title">Удалить колонку «%1$s»?</string>
@@ -227,4 +231,18 @@
     <string name="ws_offline">Для управления пространствами нужна связь с хабом.</string>
     <string name="ws_old">Этот хаб не поддерживает общие пространства.</string>
     <string name="ws_no_contacts">Этот хаб позволяет пригласить только участников других пространств. Пока таких контактов нет.</string>
+    <string name="board_people">Участники доски</string>
+    <string name="board_only">Доступ только к этой доске. Укажите почту аккаунта на этом хабе.</string>
+    <string name="board_processed">Если аккаунт существует, приглашение появится в приложении.</string>
+    <string name="board_update">Обновите хаб, чтобы приглашать на отдельную доску.</string>
+    <string name="board_joined">Доступ к доске открыт.</string>
+    <string name="scope_personal">Личные</string>
+    <string name="scope_board">Только доска</string>
+    <string name="scope_team">Вся команда</string>
+    <string name="scope_invite_team">Пригласить в команду</string>
+    <string name="scope_unassigned">Без исполнителя</string>
+    <string name="scope_all_lists">Доступ ко всем спискам команды «%1$s»</string>
+    <string name="scope_invite_board">Пригласить на доску</string>
+    <string name="pl_setup_columns">Создать колонки</string>
+    <string name="pl_initial_columns">Сделать|В работе|Готово</string>
 </resources>

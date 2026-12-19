@@ -10,55 +10,36 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -68,16 +49,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -92,76 +73,28 @@ import com.ondaero.android.Sync
 import com.ondaero.android.Tiles
 
 @Composable
-fun SettingsScreen(state: LazyListState, padding: PaddingValues, connect: () -> Unit = {}, back: () -> Unit) {
-    val look = LocalLook.current
-    var page by rememberSaveable { mutableStateOf("main") }
-    BackHandler(page != "main") { page = "main" }
-    val lookState = rememberLazyListState()
-    val devicesState = rememberLazyListState()
-    val context = LocalContext.current
-    AnimatedContent(
-        page,
-        transitionSpec = {
-            val forward = targetState != "main"
-            (slideInHorizontally(Motion.spring(look)) { if (forward) it / 3 else -it / 3 } + fadeIn(Motion.spring(look)))
-                .togetherWith(slideOutHorizontally(Motion.spring(look)) { if (forward) -it / 3 else it / 3 } +
-                    fadeOut(Motion.spring(look)))
-        },
-        label = "settings",
-    ) { shown ->
-        when (shown) {
-            "look" -> LookScreen(lookState, padding) { page = "main" }
-            "devices" -> DevicesPage(devicesState, padding) { page = "main" }
-            else -> MainSettings(state, padding, back, { page = "look" }, { if (Hub.configured(context)) page = "devices" else connect() })
-        }
-    }
-}
-
-@Composable
-private fun MainSettings(state: LazyListState, padding: PaddingValues, back: () -> Unit, openLook: () -> Unit, openDevices: () -> Unit) {
+internal fun AccessSettings(state: LazyListState, padding: PaddingValues, back: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val prefs = Hub.prefs(context)
     var resumed by remember { mutableIntStateOf(0) }
-    val devices by Sync.devices.collectAsStateWithLifecycle()
+    val status by Sync.status.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     LifecycleResumeEffect(Unit) {
         resumed++
         onPauseOrDispose { }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumed++ }
-    Page(stringResource(R.string.pl_more_settings), state, padding, back = back) {
-        item(key = "devices") {
-            val connected = Hub.configured(context)
-            GlassCard(rows = true) {
-                GlassRow(stringResource(R.string.settings_devices),
-                    if (connected) stringResource(R.string.settings_devices_about,
-                        devices.count { !it.legacy }, Hub.name(context))
-                    else stringResource(R.string.settings_connect_about),
-                    leading = { IconTile(Icons.Rounded.Devices, palette.accent) }, onClick = openDevices) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
-                }
-            }
-        }
-        item(key = "look") {
-            GlassCard(rows = true) {
-                GlassRow(stringResource(R.string.look_title), stringResource(R.string.look_about),
-                    leading = { IconTile(Icons.Rounded.Palette, palette.accent) }, onClick = openLook) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = palette.secondary)
-                }
-            }
-        }
+    SettingsPage(stringResource(R.string.link_access), state, padding, back) {
         item(key = "all-title") { SectionTitle(stringResource(R.string.set_all_devices)) }
         item(key = "all") { SharedSettings(resumed) }
-        item(key = "update-title") { SectionTitle(stringResource(R.string.set_update)) }
-        item(key = "update") { UpdateCard() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             item(key = "tiles-title") { SectionTitle(stringResource(R.string.set_tiles)) }
             item(key = "tiles") {
                 GlassCard(rows = true) {
                     CardBlock {
                         Text(stringResource(R.string.set_tiles_about), color = palette.secondary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassButton(stringResource(R.string.tile_timer), Icons.Rounded.Timer) { Tiles.offer(context, timer = true) }
                             GlassButton(stringResource(R.string.tile_music), Icons.Rounded.MusicNote) { Tiles.offer(context, timer = false) }
                         }
@@ -197,9 +130,9 @@ private fun MainSettings(state: LazyListState, padding: PaddingValues, back: () 
                 }
             }
         }
-        item(key = "off") {
+        if (status != Sync.Status.Off) item(key = "off") {
             GlassCard(rows = true) {
-                GlassRow(stringResource(R.string.set_off), stringResource(R.string.set_off_about),
+                GlassRow(stringResource(R.string.link_disable), stringResource(R.string.set_off_about),
                     leading = { IconTile(Icons.Rounded.PowerSettingsNew, palette.danger) }, onClick = {
                         haptics(Feel.Reject)
                         prefs.edit().putBoolean("on", false).apply()
@@ -324,7 +257,7 @@ private fun notesAllowed(context: Context): Boolean {
 // Look
 
 @Composable
-private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () -> Unit) {
+internal fun LookScreen(state: LazyListState, padding: PaddingValues, back: () -> Unit) {
     val context = LocalContext.current
     val look = LocalLook.current
     val palette = LocalPalette.current
@@ -333,12 +266,13 @@ private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () ->
         LinkService.instance?.refresh()
         Tiles.refresh(context)
     }
-    Page(stringResource(R.string.look_title), state, padding, back = back) {
+    val configured = Hub.configured(context)
+    SettingsPage(stringResource(R.string.look_title), state, padding, back) {
         item(key = "theme-title") { SectionTitle(stringResource(R.string.look_theme)) }
         item(key = "theme") {
             GlassCard(rows = true) {
                 CardBlock {
-                    Segmented(ThemeMode.entries.map { stringResource(it.label) }, ThemeMode.entries.indexOf(look.theme)) { index ->
+                    PlannerSegments(ThemeMode.entries.map { stringResource(it.label) }, ThemeMode.entries.indexOf(look.theme)) { index ->
                         set { it.copy(theme = ThemeMode.entries[index]) }
                     }
                 }
@@ -347,14 +281,15 @@ private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () ->
         item(key = "accent-title") { SectionTitle(stringResource(R.string.look_colour)) }
         item(key = "accent") {
             GlassCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Accent.entries.forEach { accent ->
                         val color = if (accent == Accent.Wallpaper) MaterialTheme.colorScheme.primary.takeIf {
                             look.accent == Accent.Wallpaper
                         } ?: Color(accent.argb) else Color(accent.argb)
                         val chosen = look.accent == accent
+                        val label = stringResource(accent.label)
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape)
+                            Modifier.size(42.dp).semantics { contentDescription = label }.clip(CircleShape)
                                 .border(if (chosen) 2.5.dp else 0.dp, palette.text, CircleShape)
                                 .padding(if (chosen) 4.dp else 0.dp).clip(CircleShape)
                                 .background(
@@ -403,16 +338,16 @@ private fun LookScreen(state: LazyListState, padding: PaddingValues, back: () ->
                 Toggle(stringResource(R.string.look_haptics), look.haptics) { v -> set { it.copy(haptics = v) } }
             }
         }
-        item(key = "shade-title") { SectionTitle(stringResource(R.string.look_shade)) }
-        item(key = "shade") {
+        if (configured) item(key = "shade-title") { SectionTitle(stringResource(R.string.look_shade)) }
+        if (configured) item(key = "shade") {
             GlassCard(rows = true) {
                 Toggle(stringResource(R.string.look_notify_timer), look.notifyTimer) { v -> set { it.copy(notifyTimer = v) } }
                 Toggle(stringResource(R.string.look_notify_music), look.notifyMusic) { v -> set { it.copy(notifyMusic = v) } }
                 Toggle(stringResource(R.string.look_phase_alerts), look.phaseAlerts) { v -> set { it.copy(phaseAlerts = v) } }
             }
         }
-        item(key = "actions-title") { SectionTitle(stringResource(R.string.look_actions)) }
-        item(key = "actions") {
+        if (configured) item(key = "actions-title") { SectionTitle(stringResource(R.string.look_actions)) }
+        if (configured) item(key = "actions") {
             GlassCard(rows = true) {
                 QuickAction.entries.forEach { action ->
                     Toggle(stringResource(action.label), action in look.actions) { v ->
@@ -448,34 +383,5 @@ private fun Level(label: String, value: Float, shown: String, enabled: Boolean =
             onValueChangeFinished = { haptics(Feel.Tick) },
             enabled = enabled,
         )
-    }
-}
-
-/** A segmented control: the chosen one under a light that slides on a spring. */
-@Composable
-fun Segmented(options: List<String>, selected: Int, choose: (Int) -> Unit) {
-    val palette = LocalPalette.current
-    val look = LocalLook.current
-    val haptics = rememberHaptics()
-    BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp))
-        .background(palette.text.copy(alpha = 0.06f)).padding(3.dp)) {
-        val width = maxWidth / options.size
-        val x by androidx.compose.animation.core.animateDpAsState(width * selected, Motion.spring(look, bouncy = true),
-            label = "segment")
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }.width(width).fillMaxHeight().clip(RoundedCornerShape(10.dp))
-            .background(if (palette.dark) Color(0xFF636366) else Color.White))
-        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
-            options.forEachIndexed { index, option ->
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clickable(
-                        remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
-                    ) {
-                        if (index != selected) haptics(Feel.Tick)
-                        choose(index)
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { Text(option, style = MaterialTheme.typography.labelLarge) }
-            }
-        }
     }
 }

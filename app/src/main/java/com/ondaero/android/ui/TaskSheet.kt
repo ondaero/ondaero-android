@@ -9,6 +9,7 @@ import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -94,7 +95,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /** What the sheet edits; saved as one change, or not at all. */
-private data class Draft(
+internal data class Draft(
     val title: String,
     val listId: String?,
     val columnId: String?,
@@ -110,7 +111,42 @@ private data class Draft(
     val note: String,
 )
 
-private fun draftOf(task: Sync.Task, today: LocalDate) = Draft(
+// Reapply only local edits to the latest snapshot. A remote deletion wins over a stale row.
+internal fun Draft.rebase(base: Draft, latest: Draft): Draft {
+    if (this == base) return latest
+    if (latest == base) return this
+    val old = base.subtasks.associateBy { it.id }
+    val local = subtasks.associateBy { it.id }
+    val remote = latest.subtasks.mapTo(mutableSetOf()) { it.id }
+    val rows = latest.subtasks.mapNotNull { step ->
+        val prior = old[step.id] ?: return@mapNotNull step
+        val edited = local[step.id] ?: return@mapNotNull null
+        step.copy(
+            title = if (edited.title != prior.title) edited.title else step.title,
+            done = if (edited.done != prior.done) edited.done else step.done,
+        )
+    } + subtasks.filter { it.id !in old && it.id !in remote }
+    val moved = listId != base.listId || columnId != base.columnId
+    val scheduled = dueDate != base.dueDate || dueTime != base.dueTime
+    val reminder = remindAtMs != base.remindAtMs || remindRepeat != base.remindRepeat
+    return latest.copy(
+        title = if (title != base.title) title else latest.title,
+        note = if (note != base.note) note else latest.note,
+        listId = if (moved) listId else latest.listId,
+        columnId = if (moved) columnId else latest.columnId,
+        dueDate = if (scheduled) dueDate else latest.dueDate,
+        dueTime = if (scheduled) dueTime else latest.dueTime,
+        remindAtMs = if (reminder) remindAtMs else latest.remindAtMs,
+        remindRepeat = if (reminder) remindRepeat else latest.remindRepeat,
+        pinned = if (pinned != base.pinned) pinned else latest.pinned,
+        tags = if (tags != base.tags) tags else latest.tags,
+        assigneeIds = if (assigneeIds != base.assigneeIds) assigneeIds else latest.assigneeIds,
+        myDay = if (myDay != base.myDay) myDay else latest.myDay,
+        subtasks = rows,
+    )
+}
+
+internal fun draftOf(task: Sync.Task, today: LocalDate) = Draft(
     task.title, task.listId, task.columnId, task.dueDate, task.dueTime, task.remindAtMs?.minus(Sync.offsetMs), task.remindRepeat,
     task.pinned, task.tags, task.subtasks, task.assigneeIds,
     task.planDay == today.toString(), task.note,
@@ -138,8 +174,13 @@ fun TaskSheet(
     val capabilities by Sync.capabilities.collectAsStateWithLifecycle()
     val person by Sync.person.collectAsStateWithLifecycle()
     val plannedDay = Sync.plannerTask(task, plans).planDay
-    val original = remember(task.id) { draftOf(task.copy(planDay = plannedDay), today) }
-    var draft by remember(task.id) { mutableStateOf(original) }
+    val incoming = remember(task, plannedDay, today) { draftOf(task.copy(planDay = plannedDay), today) }
+    var original by remember(task.id) { mutableStateOf(incoming) }
+    var draft by remember(task.id) { mutableStateOf(incoming) }
+    LaunchedEffect(task.id, incoming) {
+        draft = draft.rebase(original, incoming)
+        original = incoming
+    }
     // A tag or subtask typed and not yet entered: Save takes it too.
     var tagText by remember(task.id) { mutableStateOf("") }
     var subtaskText by remember(task.id) { mutableStateOf("") }
@@ -189,8 +230,9 @@ fun TaskSheet(
             titleMissing = true
             return
         }
-        val d = draft.copy(tags = withTag(draft.tags, tagText), subtasks = withSubtask(draft.subtasks, subtaskText))
+        val pending = draft.copy(tags = withTag(draft.tags, tagText), subtasks = withSubtask(draft.subtasks, subtaskText))
         Sync.change(task) {
+            val d = pending.rebase(original, draftOf(it, today))
             it.copy(
                 title = d.title, listId = d.listId, columnId = d.columnId, dueDate = d.dueDate, dueTime = d.dueTime, note = d.note,
                 remindAtMs = d.remindAtMs?.plus(Sync.offsetMs),
@@ -198,8 +240,8 @@ fun TaskSheet(
                 pinned = d.pinned, tags = d.tags, subtasks = d.subtasks, assigneeIds = d.assigneeIds,
              )
         }
-        if (d.myDay != original.myDay) Sync.setPlan(task, today.toString().takeIf { d.myDay })
-        if (thenComplete) completed(task.copy(title = d.title))
+        if (pending.myDay != original.myDay) Sync.setPlan(task, today.toString().takeIf { pending.myDay })
+        if (thenComplete) completed(task.copy(title = pending.title))
         finish()
     }
 
@@ -227,14 +269,23 @@ fun TaskSheet(
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 // Where it is, then the task in large type: the card reads as the task, not as a form.
-                val where = lists.firstOrNull { it.id == draft.listId }?.name ?: lists.firstOrNull { it.default }?.name
+                val where = lists.firstOrNull { it.id == draft.listId }?.taskPath(lists, spaces) ?: lists.firstOrNull { it.default }?.name
                     ?: stringResource(R.string.pl_default_list)
                 Text(where, style = MaterialTheme.typography.labelLarge, color = palette.secondary)
                 androidx.compose.foundation.text.BasicTextField(
                     draft.title, { draft = draft.copy(title = it); if (it.isNotBlank()) titleMissing = false },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     readOnly = viewOnly,
-                    textStyle = MaterialTheme.typography.headlineMedium.copy(color = palette.text),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.text),
+                    visualTransformation = androidx.compose.ui.text.input.VisualTransformation { original ->
+                        val styled = androidx.compose.ui.text.AnnotatedString.Builder(original).apply {
+                            addStyle(androidx.compose.ui.text.SpanStyle(
+                                fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            ), 0, original.text.substringBefore('\n').length)
+                        }
+                        androidx.compose.ui.text.input.TransformedText(styled.toAnnotatedString(), androidx.compose.ui.text.input.OffsetMapping.Identity)
+                    },
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     decorationBox = { inner ->
@@ -273,18 +324,6 @@ fun TaskSheet(
                 Spacer(Modifier.height(10.dp))
                 Box {
                 Column {
-                OutlinedTextField(
-                    draft.note, { draft = draft.copy(note = it) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 152.dp),
-                    readOnly = viewOnly,
-                    shape = RoundedCornerShape(16.dp),
-                    label = { Text(stringResource(R.string.pl_note)) },
-                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-                Spacer(Modifier.height(12.dp))
-                SubtasksBlock(draft.subtasks, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
-                Spacer(Modifier.height(12.dp))
                 // Another list: the task starts in that list's first column, as the hub does.
                 ListRow(draft.listId, lists) {
                     draft = draft.copy(listId = it, columnId = if (it == draft.listId) draft.columnId else null)
@@ -297,6 +336,18 @@ fun TaskSheet(
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
                 AssigneeRow(task, draft.assigneeIds) { draft = draft.copy(assigneeIds = it) }
+                TaskSection(Icons.AutoMirrored.Rounded.List, stringResource(R.string.pl_note))
+                OutlinedTextField(
+                    draft.note, { draft = draft.copy(note = it) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 112.dp),
+                    readOnly = viewOnly,
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Spacer(Modifier.height(12.dp))
+                SubtasksBlock(draft.subtasks, viewOnly, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
+                Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.device_hint), style = MaterialTheme.typography.labelMedium, color = palette.secondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val other = draft.tags.filterNot(::isDeviceTag)
@@ -325,6 +376,8 @@ fun TaskSheet(
                 Spacer(Modifier.height(8.dp))
                 FilesBlock(task)
                 CommentsBlock(task)
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.HorizontalDivider(color = palette.secondary.copy(alpha = 0.25f))
                 Spacer(Modifier.height(12.dp))
                 // Deleted at once and the sheet closes; Undo shows over the list for a few seconds.
                 if (!viewOnly) GlassButton(stringResource(R.string.pl_delete_task), Icons.Rounded.DeleteOutline, Modifier.fillMaxWidth(),
@@ -357,8 +410,8 @@ fun TaskSheet(
 @Composable
 private fun SheetLine(icon: ImageVector, label: String, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = LocalPalette.current.secondary)
-        Spacer(Modifier.width(14.dp))
+        Icon(icon, null, tint = LocalPalette.current.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         value()
     }
@@ -367,14 +420,15 @@ private fun SheetLine(icon: ImageVector, label: String, value: @Composable () ->
 @Composable
 private fun ListRow(listId: String?, lists: List<Sync.TaskList>, chosen: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val name = lists.firstOrNull { it.id == listId }?.name ?: lists.firstOrNull { it.default }?.name
+    val spaces by Sync.spaces.collectAsStateWithLifecycle()
+    val name = lists.firstOrNull { it.id == listId }?.taskPath(lists, spaces) ?: lists.firstOrNull { it.default }?.name
         ?: stringResource(R.string.pl_default_list)
     SheetLine(Icons.AutoMirrored.Rounded.List, stringResource(R.string.pl_list)) {
         Box {
             TextButton({ open = lists.isNotEmpty() }) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             DropdownMenu(open, { open = false }) {
                 lists.forEach { list ->
-                    DropdownMenuItem({ Text(list.name) }, onClick = { open = false; chosen(list.id) })
+                    DropdownMenuItem({ Text(list.taskPath(lists, spaces)) }, onClick = { open = false; chosen(list.id) })
                 }
             }
         }
@@ -403,23 +457,28 @@ private fun ColumnRow(columnId: String?, columns: List<BoardColumn>, chosen: (St
 
 @Composable
 private fun DueRow(draft: Draft, words: Words, today: LocalDate, chosen: (String?, String?) -> Unit) {
+    SheetLine(Icons.Rounded.Event, stringResource(R.string.pl_due)) {
+        DueControls(draft, words, today, chosen)
+    }
+}
+
+@Composable
+internal fun DueControls(draft: Draft, words: Words, today: LocalDate, chosen: (String?, String?) -> Unit) {
     val context = LocalContext.current
     val date = draft.dueDate?.let(TaskFields::dateOf)
     val time = draft.dueTime?.let(TaskFields::timeOf)
-    SheetLine(Icons.Rounded.Event, stringResource(R.string.pl_due)) {
+    TextButton({
+        val from = date ?: today
+        DatePickerDialog(context, { _, y, m, d -> chosen(LocalDate.of(y, m + 1, d).toString(), draft.dueTime) },
+            from.year, from.monthValue - 1, from.dayOfMonth).show()
+    }) { Text(date?.let { words.day(it) } ?: stringResource(R.string.pl_due_date)) }
+    if (date != null) {
         TextButton({
-            val from = date ?: today
-            DatePickerDialog(context, { _, y, m, d -> chosen(LocalDate.of(y, m + 1, d).toString(), draft.dueTime) },
-                from.year, from.monthValue - 1, from.dayOfMonth).show()
-        }) { Text(date?.let { words.day(it) } ?: stringResource(R.string.pl_due_date)) }
-        if (date != null) {
-            TextButton({
-                val from = time ?: LocalTime.of(9, 0)
-                TimePickerDialog(context, { _, h, m -> chosen(draft.dueDate, TaskFields.timeText(LocalTime.of(h, m))) },
-                    from.hour, from.minute, words.twentyFour).show()
-            }) { Text(time?.let(words::time) ?: stringResource(R.string.pl_due_no_time)) }
-            IconButton({ chosen(null, null) }) { Icon(Icons.Rounded.Close, stringResource(R.string.pl_due_none)) }
-        }
+            val from = time ?: LocalTime.of(9, 0)
+            TimePickerDialog(context, { _, h, m -> chosen(draft.dueDate, TaskFields.timeText(LocalTime.of(h, m))) },
+                from.hour, from.minute, words.twentyFour).show()
+        }) { Text(time?.let(words::time) ?: stringResource(R.string.pl_due_no_time)) }
+        IconButton({ chosen(null, null) }) { Icon(Icons.Rounded.Close, stringResource(R.string.pl_due_none)) }
     }
 }
 
@@ -431,11 +490,15 @@ private fun RemindRow(at: Long?, words: Words, prefs: TaskPrefs.Prefs, chosen: (
     val now = LocalDateTime.now()
     val evening = TaskViews.thisEvening(now, prefs.eveningHour)
     val tomorrow = TaskViews.tomorrow(now, TaskPrefs.MORNING_HOUR)
+    var expanded by rememberSaveable { mutableStateOf(false) }
     SheetLine(Icons.Rounded.Notifications, stringResource(R.string.pl_remind)) {
-        Text(at?.let(words::moment) ?: stringResource(R.string.pl_remind_none),
-            color = if (at != null) palette.accent else palette.secondary, style = MaterialTheme.typography.bodyMedium)
+        TextButton({ expanded = !expanded }) {
+            Text(at?.let(words::moment) ?: stringResource(R.string.pl_remind_none),
+                color = if (at != null) palette.accent else palette.secondary, style = MaterialTheme.typography.bodyMedium)
+            Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp))
+        }
     }
-    FlowRow(Modifier.padding(start = 38.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (expanded) FlowRow(Modifier.padding(start = 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (evening != null) {
             val ms = TaskViews.millis(evening)
             FilterChip(at == ms, { chosen(ms) }, { Text("${stringResource(R.string.pl_remind_evening)} · ${words.time(evening.toLocalTime())}") })

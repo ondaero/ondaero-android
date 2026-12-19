@@ -30,6 +30,7 @@
     <string name="pl_sort_due">За терміном</string>
     <string name="pl_sort_added">За датою додавання</string>
     <string name="pl_sort_title">За назвою</string>
+    <string name="pl_filters">Фільтри</string>
     <string name="pl_filter_all">Усі</string>
     <string name="pl_filter_dated">З терміном</string>
     <string name="pl_filter_undated">Без терміну</string>
@@ -48,7 +49,8 @@
     <string name="pl_cal_today">Сьогодні</string>
     <string name="pl_cal_all_day">Увесь день</string>
     <string name="pl_cal_nothing">Термінів немає</string>
-    <string name="pl_cal_source">Завдання Ondaero з терміном</string>
+    <string name="pl_cal_pick">Вибрати дату</string>
+    <string name="pl_cal_busy">%1$s, є завдання або події</string>
     <string name="pl_previous">Назад</string>
     <string name="pl_next">Вперед</string>
     <string name="pl_done_snack">Виконано: %1$s</string>
@@ -194,6 +196,8 @@
     <string name="pl_column">Колонка</string>
     <string name="pl_column_empty">Немає задач</string>
     <string name="pl_column_actions">Дії з колонкою: %1$s</string>
+    <string name="pl_shift_left">Посунути стовпець ліворуч</string>
+    <string name="pl_shift_right">Посунути стовпець праворуч</string>
     <string name="pl_rename_column">Перейменувати колонку</string>
     <string name="pl_delete_column">Видалити колонку</string>
     <string name="pl_delete_column_title">Видалити колонку «%1$s»?</string>
@@ -227,4 +231,18 @@
     <string name="ws_offline">Для керування просторами потрібен зв’язок із хабом.</string>
     <string name="ws_old">Цей хаб не підтримує спільні простори.</string>
     <string name="ws_no_contacts">Цей хаб дозволяє запросити лише учасників інших просторів. Таких контактів поки немає.</string>
+    <string name="board_people">Учасники дошки</string>
+    <string name="board_only">Доступ лише до цієї дошки. Вкажіть пошту облікового запису на цьому хабі.</string>
+    <string name="board_processed">Якщо обліковий запис існує, запрошення з’явиться у застосунку.</string>
+    <string name="board_update">Оновіть хаб, щоб запрошувати на окрему дошку.</string>
+    <string name="board_joined">Доступ до дошки відкрито.</string>
+    <string name="scope_personal">Особисті</string>
+    <string name="scope_board">Тільки дошка</string>
+    <string name="scope_team">Уся команда</string>
+    <string name="scope_invite_team">Запросити в команду</string>
+    <string name="scope_unassigned">Без виконавця</string>
+    <string name="scope_all_lists">Доступ до всіх списків команди «%1$s»</string>
+    <string name="scope_invite_board">Запросити на дошку</string>
+    <string name="pl_setup_columns">Створити колонки</string>
+    <string name="pl_initial_columns">Зробити|У роботі|Готово</string>
 </resources>

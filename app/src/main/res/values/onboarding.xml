@@ -21,7 +21,7 @@
     <string name="ob_self_connect">Connect to my server</string>
     <string name="ob_self_connect_about">The hub is already running at home or at work.</string>
     <string name="ob_self_install">Install a new server</string>
-    <string name="ob_self_install_about">Step-by-step guide: Docker, Raspberry Pi or NAS.</string>
+    <string name="ob_self_install_about">Docker, Raspberry Pi or NAS.</string>
 
     <!-- A new hub: how to run it -->
     <string name="ob_new_step1">On the computer that will be the hub, install Docker and get Ondaero Hub\'s compose.yaml.</string>

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ondaero.android.BuildConfig
+import com.ondaero.android.Hub
 import com.ondaero.android.R
 import androidx.compose.ui.res.stringResource
 import com.ondaero.android.Sync
@@ -210,21 +211,21 @@ fun RemoteExtras(computer: Sync.Device) {
     val palette = LocalPalette.current
     val mixers by Sync.mixers.collectAsStateWithLifecycle()
     val presenting by Presenter.target.collectAsStateWithLifecycle()
-    var mixer by remember { mutableStateOf(false) }
-    var power by remember { mutableStateOf<String?>(null) }
+    var mixer by remember(computer.accepts) { mutableStateOf(false) }
+    var power by remember(computer.accepts) { mutableStateOf<String?>(null) }
     val send = { name: String, args: Map<String, Any> -> Sync.command(computer.id, name, args) }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassButton(null, Icons.Rounded.Equalizer, prominent = mixer) {
+        if (computer.runs("mixer")) GlassButton(null, Icons.Rounded.Equalizer, controlLabel(R.string.link_mixer), prominent = mixer) {
             mixer = !mixer
             if (mixer) Sync.askMixer(computer.id)
         }
-        GlassButton(null, Icons.Rounded.Slideshow, prominent = presenting == computer.id) {
+        if (computer.runs("key")) GlassButton(null, Icons.Rounded.Slideshow, controlLabel(R.string.link_slides), prominent = presenting == computer.id) {
             Presenter.target.value = if (presenting == computer.id) null else computer.id
         }
         Spacer(Modifier.weight(1f))
-        GlassButton(null, Icons.Rounded.Bedtime) { power = "sleep" }
-        GlassButton(null, Icons.Rounded.PowerSettingsNew, danger = true) { power = "shutdown" }
+        if (computer.runs("power")) GlassButton(null, Icons.Rounded.Bedtime, controlLabel(R.string.power_sleep)) { power = "sleep" }
+        if (computer.runs("power")) GlassButton(null, Icons.Rounded.PowerSettingsNew, controlLabel(R.string.power_off), danger = true) { power = "shutdown" }
     }
     if (presenting == computer.id) {
         Text(stringResource(R.string.presenter_note),
@@ -305,7 +306,8 @@ fun UpdateCard(modifier: Modifier = Modifier) {
     var looked by remember { mutableStateOf(false) }
     var unreachable by remember { mutableStateOf(false) }
     // A cloud hub serves no builds of the app: nothing to look for there.
-    val fromHub = remember { Updates.fromHub(context) }
+    val configured = Hub.configured(context)
+    val fromHub = configured && Updates.fromHub(context)
     // Looked at again each time the card shows: the service's own look may be hours old.
     LaunchedEffect(Unit) {
         if (!fromHub) return@LaunchedEffect
@@ -328,6 +330,7 @@ fun UpdateCard(modifier: Modifier = Modifier) {
                 Updates.Step.Installing -> stringResource(R.string.update_installing)
                 Updates.Step.Failed -> stringResource(R.string.update_failed)
                 Updates.Step.Idle -> when {
+                    !configured -> stringResource(R.string.link_offline_version)
                     !fromHub -> stringResource(R.string.update_not_from_cloud)
                     available != null -> stringResource(R.string.update_current, installed.orEmpty())
                     unreachable -> stringResource(R.string.update_unreachable)

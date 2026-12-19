@@ -68,12 +68,12 @@ object Onboarding {
         data object Welcome : Stage
         /** The Ondaero account while the cloud is not open yet: use on this device or one's own server instead. */
         data object Cloud : Stage
-        /** One's own server: connect to a running hub, or install a new one. */
+        /** Connect by address or QR, discover a local hub, or open the installation guide. */
         data object SelfHost : Stage
         /** How to run a hub of one's own, before finding it. */
         data object NewHub : Stage
-        /** Hubs on this network, an address, a QR code. [fromNewHub]: Back goes to the steps. */
-        data class Find(val fromNewHub: Boolean = false) : Stage
+        /** Return to the connection form from the guide, with automatic discovery. */
+        data object AfterInstall : Stage
         /** A hub in setup: the setup code, the owner's name and e-mail, the hub's name. */
         data class Setup(val hub: Target) : Stage
         /** A hub in use: how to sign in. */
@@ -90,6 +90,7 @@ object Onboarding {
         /** A new device of the account waits for "Allow" on one of its devices; [ended] once refused or out of time. */
         data class AccountWait(
             val email: String, val check: String, val joinId: String, val recoverAfterMs: Long, val ended: WaitEnd? = null,
+            val recovering: Boolean = false, val expiresAtMs: Long = Long.MAX_VALUE,
         ) : Stage
         /** Joined: what to do with the tasks made here before. */
         data class Done(val hubName: String, val localTasks: Int) : Stage
@@ -111,11 +112,15 @@ object Onboarding {
         Stage.Welcome -> null
         Stage.Cloud, Stage.SelfHost -> Stage.Welcome
         Stage.NewHub -> Stage.SelfHost
-        is Stage.Find -> if (stage.fromNewHub) Stage.NewHub else Stage.SelfHost
-        is Stage.Setup, is Stage.SignIn -> Stage.Find(cameFromNewHub)
+        Stage.AfterInstall -> Stage.NewHub
+        is Stage.Setup, is Stage.SignIn -> if (cameFromNewHub) Stage.AfterInstall else Stage.SelfHost
         is Stage.Code -> if (stage.hub.setup) Stage.Setup(stage.hub) else Stage.SignIn(stage.hub)
         is Stage.Email -> if (stage.sentTo != null) stage.copy(sentTo = null) else Stage.SignIn(stage.hub)
-        is Stage.AccountEmail -> if (stage.sentTo != null) stage.copy(sentTo = null, typed = stage.sentTo) else Stage.Welcome
+        is Stage.AccountEmail -> when {
+            stage.sentTo != null -> stage.copy(sentTo = null, typed = stage.sentTo)
+            stage.recover -> stage.copy(recover = false)
+            else -> Stage.Welcome
+        }
         is Stage.AccountWait -> Stage.AccountEmail(typed = stage.email)
         is Stage.Done -> null
     }

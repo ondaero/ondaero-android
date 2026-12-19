@@ -1,3 +1,7 @@
 <resources>
     <string name="task_gesture_open">Открыть</string>
+    <string name="swipe_plan">В мой день</string>
+    <string name="swipe_unplan">Убрать</string>
+    <string name="swipe_added">Добавлено в «Мой день»</string>
+    <string name="swipe_removed">Убрано из «Моего дня»</string>
 </resources>

@@ -1,0 +1,27 @@
+<resources>
+    <string name="pc_scan">Сканувати код ПК</string>
+    <string name="pc_scan_prompt">Наведіть камеру на QR-код на ПК</string>
+    <string name="pc_approved">Поверніться до ПК, перевірте обліковий запис і натисніть «Увійти».</string>
+    <string name="pc_expired">Строк дії QR-коду минув або його вже використано. Відкрийте новий код на ПК.</string>
+    <string name="pc_offline">Немає зв’язку з Ondaero. Перевірте підключення й повторіть сканування.</string>
+    <string name="pc_unauthorized">Спочатку увійдіть в обліковий запис на телефоні.</string>
+    <string name="pc_limit">Досягнуто ліміту пристроїв. Видаліть зайвий пристрій у налаштуваннях.</string>
+    <string name="pc_camera">Дозвольте доступ до камери в налаштуваннях Android.</string>
+    <string name="pc_invalid">На ПК відкрийте «Обліковий запис Ondaero» → «Вхід за допомогою телефона». Скануйте QR-код із цього екрана.</string>
+    <string name="pc_confirm">Увійти на цьому ПК?</string>
+    <string name="pc_notice">Звірте число з екраном свого ПК. Дозвольте вхід лише за збігу чисел. Комп’ютер отримає доступ до облікового запису.</string>
+    <string name="pc_allow">Дозволити вхід</string>
+    <string name="pc_deny">Відхилити</string>
+    <string name="pc_ok">Вхід підтверджено</string>
+    <string name="pc_invite">Показати QR для іншого телефона</string>
+    <string name="pick_search">Пошук за завданнями та списками</string>
+    <string name="pick_today">Додати на сьогодні</string>
+    <string name="pick_all">Усі списки</string>
+    <string name="pick_empty">Немає завдань для додавання. Створіть завдання у списку або введіть його на екрані «Сьогодні».</string>
+    <string name="pick_none">Відповідних завдань немає</string>
+    <string name="pick_reset">Скинути фільтри</string>
+    <string name="pick_clear">Скасувати вибір</string>
+    <string name="pick_add">На сьогодні (%1$d)</string>
+    <string name="pick_move">Перенесення з %1$s</string>
+    <string name="pick_selected">Вибрано (%1$d)</string>
+</resources>

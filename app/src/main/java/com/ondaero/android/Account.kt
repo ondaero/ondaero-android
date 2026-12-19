@@ -107,7 +107,7 @@ object Account {
 
     /** `GET /v1/joins/<id>`'s answer while a new device of the account waits. */
     fun waitAnswer(status: Int, text: String): Answer = when (status) {
-        404 -> Answer.Expired
+        404, 410 -> Answer.Expired
         200 -> {
             val answer = body(text)
             when (answer?.optString("status")) {
@@ -140,6 +140,25 @@ object Account {
 
     /** A day after the first wait, a fresh code lets the device in without a yes. */
     fun recoverable(nowMs: Long, recoverAfterMs: Long): Boolean = recoverAfterMs > 0 && nowMs >= recoverAfterMs
+
+    // The previous verified mailbox's deadline is only a hint. The cloud authorizes every sign-in.
+    private fun recoveryKey(origin: String, email: String): String {
+        val bytes = (origin + "\n" + email).toByteArray()
+        return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+
+    fun rememberRecovery(context: Context, origin: String, email: String, deadline: Long) {
+        val prefs = context.getSharedPreferences("account-recovery", Context.MODE_PRIVATE)
+        prefs.edit().clear().apply {
+            if (deadline > 0) putLong(recoveryKey(origin, email), deadline)
+        }.apply()
+    }
+
+    fun recoveryDeadline(context: Context, origin: String, email: String): Long {
+        val mail = Onboarding.email(email) ?: return 0L
+        return context.getSharedPreferences("account-recovery", Context.MODE_PRIVATE)
+            .getLong(recoveryKey(origin, mail), 0L)
+    }
 
     /** Whether to sign in now, given what this phone keeps from an earlier hub or account. */
     enum class Rejoin { Fresh, Same, ClearFirst, Paired }
@@ -221,6 +240,7 @@ object Account {
         val rejoin = rejoin(context, origin, email)
         Sync.holdLocal(context, rejoin == Rejoin.Fresh)
         Hub.keepCloud(context, origin, answer.hubName, answer.token, answer.role, Onboarding.email(email) ?: email)
+        rememberRecovery(context, origin, email, 0L)
     }
 
     // The signed-in account: its e-mail, and deleting it (hub docs/api.md, "Changing the e-mail", "Deleting the account").
@@ -277,6 +297,37 @@ object Account {
                 .header("Authorization", "Bearer ${Hub.deviceToken(context)}").build())
                 .execute().use { it.code to it.body?.string().orEmpty() }
         }.getOrNull()
+    }
+
+    // Only an opaque handle is accepted. The trusted endpoint comes from the signed-in phone.
+    fun pcId(link: String): String? =
+        Regex("ondaero://pc/v1/([a-zA-Z0-9_-]{32})").matchEntire(link)?.groupValues?.get(1)
+
+    data class PcRequest(val id: String, val name: String, val check: String)
+    enum class PcResult { Ready, Approved, Denied, Expired, Limit, Offline, Unauthorized }
+
+    fun pcLogin(context: Context, id: String, decision: Boolean? = null, check: String? = null): Pair<PcResult, PcRequest?> {
+        val action = when (decision) { null -> "preview"; true -> "approve"; false -> "deny" }
+        val body = JSONObject().put("action", action).put("id", id)
+        if (decision != null) body.put("check", check)
+        val (status, text) = call(context, "POST", "/v1/qr-signin", body) ?: return PcResult.Offline to null
+        return when (status) {
+            200 -> {
+                val response = runCatching { JSONObject(text) }.getOrNull() ?: return PcResult.Offline to null
+                val digits = response.optString("check")
+                when {
+                    decision == null && digits.matches(Regex("[0-9]{6}")) ->
+                        PcResult.Ready to PcRequest(id, response.optString("name", "Windows"), digits)
+                    decision == true && response.optString("status") == "ready" -> PcResult.Approved to null
+                    decision == false && response.optString("status") == "denied" -> PcResult.Denied to null
+                    else -> PcResult.Offline to null
+                }
+            }
+            401, 403 -> PcResult.Unauthorized to null
+            404 -> PcResult.Expired to null
+            409 -> PcResult.Limit to null
+            else -> PcResult.Offline to null
+        }
     }
 
     /** Asks to change the account's e-mail to [email]: a code goes there. */

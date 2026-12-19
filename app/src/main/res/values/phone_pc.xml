@@ -1,0 +1,27 @@
+<resources>
+    <string name="pc_scan">Scan PC code</string>
+    <string name="pc_scan_prompt">Point the camera at the QR code on your PC</string>
+    <string name="pc_approved">Return to the PC, check the account and click Sign in.</string>
+    <string name="pc_expired">This QR code has expired or was used. Show a new code on the PC.</string>
+    <string name="pc_offline">Could not reach Ondaero. Check the connection and scan again.</string>
+    <string name="pc_unauthorized">Sign in on this phone first.</string>
+    <string name="pc_limit">Device limit reached. Remove an unused device in Settings.</string>
+    <string name="pc_camera">Allow camera access in Android settings to scan a PC code.</string>
+    <string name="pc_invalid">On the PC, open Ondaero account → Sign in with your phone. Scan the QR code shown there.</string>
+    <string name="pc_confirm">Sign in on this PC?</string>
+    <string name="pc_notice">Only allow your own PC if both numbers match. It will have access to your account.</string>
+    <string name="pc_allow">Allow sign-in</string>
+    <string name="pc_deny">Deny</string>
+    <string name="pc_ok">Sign-in approved</string>
+    <string name="pc_invite">Show QR for another phone</string>
+    <string name="pick_search">Search tasks or lists</string>
+    <string name="pick_today">Add to today</string>
+    <string name="pick_all">All lists</string>
+    <string name="pick_empty">No tasks to add. Create a task in Lists or use the quick entry on Today.</string>
+    <string name="pick_none">No matching tasks</string>
+    <string name="pick_reset">Reset filters</string>
+    <string name="pick_clear">Clear selection</string>
+    <string name="pick_add">Add to today (%1$d)</string>
+    <string name="pick_move">Moves from %1$s</string>
+    <string name="pick_selected">Selected (%1$d)</string>
+</resources>

@@ -10,6 +10,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountTest {
+    @Test fun pcQrAcceptsOnlyAnOpaqueScanId() {
+        val id = "x_-0".repeat(8)
+        val link = "ondaero://pc/v1/" + id
+        check(Account.pcId(link) == id)
+        for (bad in listOf(link + "?server=evil", link + "#", link.dropLast(1), link + "a",
+            "https://example.org/" + id, "ondaero://join?v=3", "ondaero://pc/v1/" + "/".repeat(32))) {
+            check(Account.pcId(bad) == null)
+        }
+    }
+
     private val origin = "https://hub.ondaero.com"
 
     // Onboarding navigation
@@ -84,6 +94,7 @@ class AccountTest {
         assertEquals(Account.Answer.Pending, Account.waitAnswer(200, """{"status":"pending"}"""))
         assertEquals(Account.Answer.Denied, Account.waitAnswer(200, """{"status":"denied"}"""))
         assertEquals(Account.Answer.Expired, Account.waitAnswer(404, "no such request"))
+        assertEquals(Account.Answer.Expired, Account.waitAnswer(410, "expired"))
         val approved = Account.waitAnswer(200, """{"status":"approved","token":"odd_2","device_id":"d2","person_id":"p1",
             "created":false,"device":{"id":"d2","role":"owner"},"server":{"name":"Ondaero","url":"https://hub.ondaero.com"}}""")
         assertEquals(Account.Answer.In("odd_2", "d2", "p1", created = false, role = "owner", hubName = "Ondaero"), approved)

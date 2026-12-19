@@ -1,3 +1,7 @@
 <resources>
     <string name="task_gesture_open">Open</string>
+    <string name="swipe_plan">My day</string>
+    <string name="swipe_unplan">Unplan</string>
+    <string name="swipe_added">Added to My day</string>
+    <string name="swipe_removed">Removed from My day</string>
 </resources>
