@@ -19,8 +19,8 @@ android {
         applicationId = "com.ondaero.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.8.5"
+        versionCode = 20
+        versionName = "0.8.6"
         // Whether the "Ondaero account" card signs in to the cloud hub (Onboarding.CLOUD_READY): on since it opened
         // (0.8.0); a debug build's hidden "Cloud URL" setting points it at a test hub instead.
         buildConfigField("boolean", "CLOUD_READY", "true")
