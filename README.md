@@ -4,14 +4,24 @@ The phone's side of [Ondaero](https://github.com/ondaero/ondaero): it joins your
 [Ondaero Hub](https://github.com/ondaero/ondaero-hub) and keeps one WebSocket open to it over TLS. No port is open on
 the phone.
 
+## Installing and updating
+
+Android 10 or newer. Download `ondaero-<version>-android.apk` from the
+[latest release](https://github.com/ondaero/ondaero-android/releases/latest) and open it on the phone; Android asks once
+to allow installs from that app. The `.sha256` beside it is the file's checksum. Ondaero is not on Google Play yet.
+
+Install a newer APK over the old one: the data stays, as long as both come from these releases (Android refuses an APK
+signed with another key). The app also looks for new releases by itself. Android does not install an older version over
+a newer one: going back means uninstalling first, which removes what is only on the phone.
+
 ## Joining your devices
 
 On first start the app opens **Welcome** with three choices:
 
 - **Only on this device**: tasks stay on the phone; a hub can be connected later (Settings → Devices,
   "Connect to a hub").
-- **Ondaero account** (marked "Soon"): sign-in by e-mail to Ondaero's own hub, with no server of your own. The cloud
-  is not open yet, so for now this offers using the app on this device or your own server instead.
+- **Ondaero account**: sign-in or sign-up by an e-mailed code at Ondaero's own hub, `hub.ondaero.com`, with no server
+  of your own.
 - **Your own server** (marked "Self-host"): Ondaero Hub on your computer, a Raspberry Pi or a NAS.
   - **Connect to my server**: pick it from the hubs found on this network, enter its address (`host`, `host:port` or
     `https://host`; the port is 47801 unless given) or scan a QR code. Then sign in with a **code from another
