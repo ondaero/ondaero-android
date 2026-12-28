@@ -45,6 +45,15 @@ in (an invite or an e-mailed code is let in at once). See
 
 The app follows the phone's language: English, Ukrainian and Russian.
 
+## Reminder cards
+
+Tap the subtask count in a task or its reminder to fold or reopen the list. Checking a step in a reminder
+updates that step on connected devices and leaves the parent task open. Snoozing affects this phone only.
+
+In notification settings, choose whether to show task titles and interactive subtasks on the lock screen.
+Anyone holding the phone can change visible steps there. The usual screenshot controls can capture the card,
+and screen sharing may show it too. Fold the list to leave only its progress visible.
+
 ## Building
 
 JDK 17 and the Android SDK (platform 35):

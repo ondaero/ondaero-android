@@ -55,6 +55,11 @@ class MainActivity : ComponentActivity() {
         setContent { IsleTheme { PlannerApp(asked, openTask, joinLink) } }
     }
 
+    override fun onResume() {
+        super.onResume()
+        Routines.update(this,"open")
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeShortcut(intent)
@@ -79,9 +84,13 @@ class MainActivity : ComponentActivity() {
 
     private fun takeShortcut(intent: Intent?) {
         when (intent?.action) {
+            "com.ondaero.android.ROUTINE" -> asked.value = -6 to false
             ACTION_NEW_TASK -> asked.value = PlannerTabs.TODAY to true
             ACTION_REMOTE -> asked.value = PlannerTabs.DEVICES to false
-            ACTION_OPEN_TASK -> openTask.value = intent.getStringExtra("task")
+            ACTION_OPEN_TASK -> intent.getStringExtra("task")?.let {
+                ReminderCards.remove(it)
+                openTask.value = it
+            }
             Intent.ACTION_VIEW -> intent.dataString?.takeIf { it.startsWith("ondaero://join", ignoreCase = true) }
                 ?.let { joinLink.value = it }
         }

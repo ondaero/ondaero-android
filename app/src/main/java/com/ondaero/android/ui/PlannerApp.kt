@@ -210,6 +210,11 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
     val request by asked.collectAsStateWithLifecycle()
     LaunchedEffect(request) {
         request?.let { (index, type) ->
+            if (index == -6) {
+                over = "routine"
+                asked.value = null
+                return@let
+            }
             over = null
             tab = if (index == PlannerTabs.DEVICES && !paired) PlannerTabs.TODAY else index
             if (tab == PlannerTabs.DEVICES) devicesPage = 1
@@ -372,6 +377,7 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
                 "search" -> SearchScreen(padding, act, openList = { id ->
                     over = null; tab = PlannerTabs.LISTS; openList = id
                 }) { over = null }
+                "routine" -> PlannerTheme(true) { RoutineScreen(padding) { over = null } }
                 "settings" -> PlannerSettings(padding, back = { over = null }, connect = { connect(it) })
                 "next7" -> {
                     BackHandler { over = null }
@@ -480,7 +486,9 @@ private fun Planner(asked: MutableStateFlow<Pair<Int, Boolean>?>, openTask: Muta
         }
         val task = tasks.firstOrNull { it.id == opened }
         if (task != null) {
-            TaskSheet(task, lists, close = { opened = null }, completed = act.complete, deleted = act.delete)
+            TaskSheet(task, lists, close = { opened = null }, openProject = { id ->
+                over = null; suggestions = false; tab = PlannerTabs.LISTS; openList = id
+            }, completed = act.complete, deleted = act.delete)
         } else if (opened != null && tasks.isNotEmpty()) {
             LaunchedEffect(opened) { opened = null }
         }

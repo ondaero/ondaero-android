@@ -26,7 +26,8 @@
     <string name="connect_problem_denied">The connection was declined on the other device.</string>
     <string name="connect_problem_expired">Nobody confirmed in time. Try again.</string>
     <string name="connect_problem_not_same">This isn\'t the hub from the code. Scan the code again.</string>
-    <string name="connect_problem_other_hub">This code is for a different hub. Clear the tasks kept from the previous hub first, or use that hub\'s code.</string>
+    <string name="connect_problem_unverified_account">Could not verify the previous account. Sync did not start. Check the device list where you approved the sign-in. This phone may already be listed.</string>
+    <string name="connect_problem_other_hub">Could not verify the previous hub and account. Your tasks are still on this phone. Sign in to the previous account or use its QR code.</string>
     <string name="devices_title">Devices</string>
     <string name="devices_this">This phone</string>
     <string name="devices_online">Online</string>

@@ -247,7 +247,7 @@ object Sync {
     /** Failed tries in a row: the wait before the next grows, up to a minute. */
     private var failures = 0
     private val worker = Executors.newSingleThreadScheduledExecutor()
-    private var socket: WebSocket? = null
+    @Volatile private var socket: WebSocket? = null
     private var wanted = false
     private var next = 0
     private lateinit var app: Context
@@ -264,7 +264,9 @@ object Sync {
     fun warm(context: Context) {
         if (!::app.isInitialized) app = context.applicationContext
         if (!Hub.configured(app)) _status.value = Status.NoServer
+        val cold = !restored
         restore()
+        if (cold) worker.execute { Alarms.sync(app, _tasks.value, offsetMs) }
     }
 
     fun start(context: Context) {
@@ -374,7 +376,8 @@ object Sync {
                 // goes on alone with what it has, and may join that hub again.
                 Hub.prefs(app).edit().remove("device_token").apply()
                 if (Hub.setupToken(app).length < 16) {
-                    Hub.forget(app)
+                    ReminderSteps.clear(app)
+        Hub.forget(app, _me.value)
                     dropIdentity()
                     _status.value = Status.Removed
                     return@execute
@@ -431,6 +434,7 @@ object Sync {
             "team_layout_changed" -> receiveLayout(message)
             "team_plan_changed" -> if (planListed) readPlanChange(message)
             "team_invites_changed" -> teamRequest("invites_list")
+            "routine_event", "routine_busy" -> Routines.incoming(app,message)
             "welcome" -> {
                 val tls = message.optJSONObject("tls")
                 val seen = pin?.seen
@@ -510,6 +514,8 @@ object Sync {
                     while (waiting.isNotEmpty()) socket?.send(waiting.removeFirst())
                 }
                 sendUnsent()
+                ReminderSteps.resume(app)
+                Routines.welcome(app,message.optJSONObject("routine"))
                 LinkService.instance?.welcomed()
                 keep()
             }
@@ -530,7 +536,7 @@ object Sync {
                         val (title, text) = hubNote(data)
                         val task = data.optJSONObject("args")?.optString("task_id").orEmpty()
                         // A task's reminder: shown once, whether this phone's own alarm or the hub came first.
-                        if (data.optString("code") == "reminder" && task.isNotEmpty()) Alarms.show(app, task, title, text)
+                        if (data.optString("code") == "reminder" && task.isNotEmpty()) Alarms.show(Language.wrap(app), task, title, text)
                         else onNote?.invoke(title, text)
                     }
                     "mixer" -> {
@@ -587,6 +593,7 @@ object Sync {
                     val json = message.getJSONObject("task")
                     val mine = _tasks.value.firstOrNull { it.id == json.optString("id") }
                     val task = TaskFields.read(json, mine)
+                    ReminderSteps.received(_me.value?.id, json)
                     Log.i(TAG, "task in ${task.id.take(8)} at ${task.updatedMs} v${json.optInt("version")}: ${brief(task)}")
                     settle(task.id, task.updatedMs)
                     // An older version (the echo of an earlier put, say) never undoes a change the hub has not had yet.
@@ -596,6 +603,7 @@ object Sync {
                     if (!listGone && TeamWire.takes(mine, task, waiting)) {
                         val kept = _tasks.value.filter { it.id != task.id }
                         _tasks.value = (kept + task).sortedBy { it.createdMs }
+                        if (task.done) Routines.taskCompleted(app, task.id)
                     }
                 }
                 keep()
@@ -873,6 +881,15 @@ object Sync {
         putTask(next.copy(title = next.title.trim(), updatedMs = stamp(now)))
     }
 
+    internal fun markReminderStep(task: Task, step: String, checked: Boolean) {
+        val person = _me.value?.id
+        if (person.isNullOrEmpty() || holdsHere(task) || !Hub.configured(app)) {
+            change(task) { it.markStep(step, checked) }
+        } else {
+            ReminderSteps.enqueue(app, ReminderSteps.Edit(person, task.id, step, checked))
+        }
+    }
+
     fun setDone(task: Task, done: Boolean) = change(task) { it.copy(done = done) }
 
     fun rename(task: Task, title: String) = putTask(task.copy(title = title.trim(), updatedMs = stamp(task)))
@@ -1077,7 +1094,30 @@ object Sync {
     private fun withBuiltIn(lists: List<TaskList>): List<TaskList> =
         if (lists.any { it.default }) lists else listOf(TaskList("", "", -1, true, 0)) + lists
 
+    internal fun routine(message: JSONObject) {
+        val text = message.put("t","routine").toString()
+        val origin = socket ?: return // Welcome republishes the latest snapshot, not obsolete packets.
+        worker.execute {
+            if (socket === origin && wanted && !origin.send(text)) {
+                origin.cancel()
+                dropped(origin,null)
+            }
+        }
+    }
+
+    internal fun routineTask(id: String, title: String): Boolean {
+        if (_tasks.value.any { it.id == id }) return true
+        val personal = if (standalone()) null else personalRoutineList(
+            _status.value == Status.Online, _me.value?.id, _lists.value, _spaces.value,
+            _members.value, heldNow().lists,
+        ) ?: return false
+        val now = System.currentTimeMillis() + offsetMs
+        putTask(Task(id,title,false,now,now,listId=personal))
+        return true
+    }
+
     private fun putTask(task: Task) {
+        if (task.done) Routines.taskCompleted(app, task.id)
         if (holdsHere(task)) {
             _tasks.value = (_tasks.value.filter { it.id != task.id } + task).sortedBy { it.createdMs }
             publishHeld()
@@ -1325,6 +1365,7 @@ object Sync {
      * the hub's capabilities); the tasks and their unsent changes stay for that hub until cleared.
      */
     private fun dropIdentity() {
+        if (::app.isInitialized) Routines.detach(app)
         _layouts.value = emptyMap()
         pendingLayouts.clear()
         layoutSync = false
@@ -1355,7 +1396,8 @@ object Sync {
     /** Disconnected here (Devices): the hub is forgotten, and the phone goes on by itself. */
     fun leave(context: Context) {
         app = context.applicationContext
-        Hub.forget(app)
+        ReminderSteps.clear(app)
+        Hub.forget(app, _me.value)
         worker.execute {
             dropIdentity()
             if (_status.value != Status.Online) _status.value = Status.NoServer
@@ -1363,7 +1405,7 @@ object Sync {
     }
 
     /** How many changes kept from the previous hub would be lost by [clearPrevious]. */
-    fun unsentCount(): Int = pending() + synchronized(unsentLists) { unsentLists.size } +
+    fun unsentCount(): Int = pending() + ReminderSteps.pending.value.size + synchronized(unsentLists) { unsentLists.size } +
         synchronized(unsentListDeletes) { unsentListDeletes.size }
 
     /** The tasks kept from a previous hub are cleared, with their unsent changes: any hub may be joined now. */
@@ -1380,6 +1422,7 @@ object Sync {
             _tasks.value = _tasks.value.filter { it.id in own.tasks }
             _lists.value = _lists.value.filter { it.id in own.lists }
             dropIdentity()
+            ReminderSteps.clear(app)
             Hub.clearPrevious(app)
         }
     }
@@ -1520,6 +1563,7 @@ object Sync {
     private fun restore() {
         if (restored || _timer.value != null || _devices.value.isNotEmpty()) return
         restored = true
+        ReminderSteps.restore(app)
         val text = app.getSharedPreferences("sync-cache", Context.MODE_PRIVATE).getString("last", null) ?: return
         try {
             val json = JSONObject(text)

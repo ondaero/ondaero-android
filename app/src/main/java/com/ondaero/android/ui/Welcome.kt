@@ -1269,6 +1269,7 @@ private fun problemText(problem: Joining.Problem): String = stringResource(
         Joining.Problem.Expired -> R.string.connect_problem_expired
         Joining.Problem.NotSameHub -> R.string.connect_problem_not_same
         Joining.Problem.OtherHub -> R.string.connect_problem_other_hub
+        Joining.Problem.UnverifiedAccount -> R.string.connect_problem_unverified_account
         Joining.Problem.AlreadySetUp -> R.string.ob_problem_set_up
         Joining.Problem.EmailTaken -> R.string.profile_email_taken
         Joining.Problem.BadField -> R.string.ob_problem_bad_field

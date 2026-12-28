@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.PushPin
+import com.ondaero.android.NoteParts
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -184,7 +188,7 @@ internal fun TaskSection(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 }
 
 @Composable
-fun SubtasksBlock(items: List<Sync.Subtask>, viewOnly: Boolean, text: String, onText: (String) -> Unit, change: (List<Sync.Subtask>) -> Unit) {
+fun SubtasksBlock(taskId: String, items: List<Sync.Subtask>, viewOnly: Boolean, text: String, onText: (String) -> Unit, change: (List<Sync.Subtask>) -> Unit) {
     val palette = LocalPalette.current
     val add = {
         change(withSubtask(items, text))
@@ -192,8 +196,23 @@ fun SubtasksBlock(items: List<Sync.Subtask>, viewOnly: Boolean, text: String, on
     }
     Column {
         val done = items.count { it.done }
-        TaskSection(Icons.Rounded.CheckCircle, if (items.isEmpty()) stringResource(R.string.pl_subtasks)
-            else stringResource(R.string.pl_subtasks_count, done, items.size))
+        var expanded by androidx.compose.runtime.saveable.rememberSaveable(taskId) { mutableStateOf(true) }
+        if (items.isEmpty()) {
+            TaskSection(Icons.Rounded.CheckCircle, stringResource(R.string.pl_subtasks))
+        } else {
+            androidx.compose.material3.HorizontalDivider(color = palette.secondary.copy(alpha = 0.25f))
+            val label = stringResource(if (expanded) R.string.pl_hide_steps else R.string.pl_show_steps)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = label) {
+                expanded = !expanded
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckCircle, null, Modifier.size(18.dp), tint = palette.accent)
+                Text(stringResource(R.string.pl_subtasks_count, done, items.size),
+                    Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.titleSmall, color = palette.text)
+                Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    null, tint = palette.secondary)
+            }
+            if (!expanded) return@Column
+        }
         if (items.isNotEmpty()) androidx.compose.material3.LinearProgressIndicator(
             progress = { done.toFloat() / items.size }, modifier = Modifier.fillMaxWidth(), color = palette.accent)
         items.forEach { item -> androidx.compose.runtime.key(item.id) {
@@ -249,7 +268,7 @@ fun SubtasksBlock(items: List<Sync.Subtask>, viewOnly: Boolean, text: String, on
  * once at the hub (not with Save); they need a hub, and a viewer may only open them.
  */
 @Composable
-fun FilesBlock(task: Sync.Task) {
+internal fun FilesBlock(task: Sync.Task, parts: NoteParts, toggle: (String) -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -286,12 +305,13 @@ fun FilesBlock(task: Sync.Task) {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) { TaskFiles.remove(context, task.id, file) }
                 if (!ok) problem = R.string.pl_file_failed
+                else if (parts.pinned(file.id)) toggle(file.id)
             }
         }
     }
     Column {
         TaskSection(Icons.Rounded.AttachFile, stringResource(R.string.pl_files))
-        task.attachments.forEach { file ->
+        task.attachments.sortedByDescending { parts.pinned(it.id) }.forEach { file ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                 scope.launch {
                     val opened = withContext(Dispatchers.IO) { TaskFiles.open(context, file) }
@@ -302,6 +322,11 @@ fun FilesBlock(task: Sync.Task) {
                 Column(Modifier.weight(1f)) {
                     Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(TaskFiles.sizeText(file.size), style = MaterialTheme.typography.labelMedium, color = palette.secondary)
+                }
+                val pinned = parts.pinned(file.id)
+                if (canChange || pinned) IconButton({ toggle(file.id) }, enabled = canChange) {
+                    Icon(Icons.Rounded.PushPin, stringResource(if (pinned) R.string.pl_unpin else R.string.pl_pin),
+                        tint = if (pinned) palette.accent else palette.secondary)
                 }
                 if (canChange) IconButton({ removing = file }) {
                     Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.pl_remove_file, file.name), tint = palette.secondary)

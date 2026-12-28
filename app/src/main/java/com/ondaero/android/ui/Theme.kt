@@ -65,15 +65,7 @@ fun IsleTheme(content: @Composable () -> Unit) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    val scheme: ColorScheme = when {
-        look.accent == Accent.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        else -> {
-            val accent = Color(look.accent.argb)
-            if (dark) darkColorScheme(primary = accent, onPrimary = Color.White)
-            else lightColorScheme(primary = accent, onPrimary = Color.White)
-        }
-    }
+    val scheme = schemeFor(context, look, dark)
     val palette = remember(scheme, dark, look.transparency) { paletteOf(scheme, dark, look.transparency) }
     val base = LocalDensity.current
     val density = remember(base, look.scale) { Density(base.density * look.scale, base.fontScale) }
@@ -85,6 +77,16 @@ fun IsleTheme(content: @Composable () -> Unit) {
         LocalDensity provides density,
     ) {
         MaterialTheme(colorScheme = scheme, typography = typography(palette), content = content)
+    }
+}
+
+private fun schemeFor(context: android.content.Context, look: Look, dark: Boolean): ColorScheme = when {
+    look.accent == Accent.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    else -> {
+        val accent = Color(look.accent.argb)
+        if (dark) darkColorScheme(primary = accent, onPrimary = Color.White)
+        else lightColorScheme(primary = accent, onPrimary = Color.White)
     }
 }
 
@@ -160,24 +162,36 @@ enum class Feel(val constant: Int) {
 
 internal val LocalTaskSurface = staticCompositionLocalOf { false }
 
+internal fun reminderPalette(context: android.content.Context, look: Look): Palette {
+    val dark = when (look.theme) {
+        ThemeMode.Auto -> context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
+    return plannerPalette(paletteOf(schemeFor(context, look, dark), dark, look.transparency), look.accent)
+}
+
+private fun plannerPalette(base: Palette, accent: Accent): Palette {
+    val dark = base.dark
+    val brand = if (dark) Color(0xFF8993FF) else Color(0xFF505ACA)
+    return base.copy(
+        accent = if (accent == Accent.Wallpaper) brand else base.accent,
+        onAccent = if (dark && accent == Accent.Wallpaper) Color(0xFF101116) else Color.White,
+        ground = if (dark) Color(0xFF101116) else Color.White,
+        glass = if (dark) Color(0xFF17181E) else Color.White,
+        rim = if (dark) Color(0xFF30313A) else Color(0xFFDFE1EA),
+        secondary = if (dark) Color(0xFFA1A3B1) else Color(0xFF616161),
+        glows = List(3) { Color.Transparent },
+    )
+}
+
 /** Task screens share the web surfaces. Leave Devices, onboarding and settings on the system theme. */
 @Composable
 internal fun PlannerTheme(enabled: Boolean, content: @Composable () -> Unit) {
     val base = LocalPalette.current
     val look = LocalLook.current
-    val dark = base.dark
-    val palette = remember(base, look.accent) {
-        val brand = if (dark) Color(0xFF8993FF) else Color(0xFF505ACA)
-        base.copy(
-            accent = if (look.accent == Accent.Wallpaper) brand else base.accent,
-            onAccent = if (dark && look.accent == Accent.Wallpaper) Color(0xFF101116) else Color.White,
-            ground = if (dark) Color(0xFF101116) else Color.White,
-            glass = if (dark) Color(0xFF17181E) else Color.White,
-            rim = if (dark) Color(0xFF30313A) else Color(0xFFDFE1EA),
-            secondary = if (dark) Color(0xFFA1A3B1) else Color(0xFF616161),
-            glows = List(3) { Color.Transparent },
-        )
-    }
+    val palette = remember(base, look.accent) { plannerPalette(base, look.accent) }
     val current = if (enabled) palette else base
     val scheme = MaterialTheme.colorScheme
     val type = MaterialTheme.typography

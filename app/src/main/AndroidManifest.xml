@@ -14,7 +14,7 @@
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Optional floating task pill on unlock. Otherwise use ordinary reminders. -->
+    <!-- Optional floating task reminders and unlock pill. Otherwise use ordinary reminders. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -66,6 +66,16 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <activity
+            android:name=".LockReminderActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.ondaero.android.lockreminder"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/OndaeroReminder" />
 
         <!-- Allow / Deny in the note of a device asking to join. -->
         <receiver
@@ -222,12 +232,20 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
 
+        <receiver android:name=".RoutineReceiver" android:exported="false" />
+        <receiver android:name=".RoutineTimeReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

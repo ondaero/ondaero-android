@@ -1284,7 +1284,7 @@ fun SearchScreen(padding: PaddingValues, act: PlannerActions, openList: (String)
 /** An event of the phone's own calendars, shown beside the tasks once the person allows it. */
 data class PhoneEvent(val title: String, val begin: Long, val allDay: Boolean, val day: LocalDate)
 
-private fun phoneEvents(context: Context, from: LocalDate, days: Long): List<PhoneEvent> {
+internal fun phoneEvents(context: Context, from: LocalDate, days: Long): List<PhoneEvent> {
     val zone = ZoneId.systemDefault()
     val start = from.atStartOfDay(zone).toInstant().toEpochMilli()
     val end = from.plusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()

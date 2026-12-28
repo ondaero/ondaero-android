@@ -25,7 +25,8 @@
     <string name="connect_problem_denied">Подключение отклонили на другом устройстве.</string>
     <string name="connect_problem_expired">Никто не подтвердил вовремя. Попробуйте ещё раз.</string>
     <string name="connect_problem_not_same">Это не тот хаб, что в коде. Отсканируйте код ещё раз.</string>
-    <string name="connect_problem_other_hub">Этот код от другого хаба. Сначала удалите задачи предыдущего хаба или используйте код того же хаба.</string>
+    <string name="connect_problem_unverified_account">Не удалось подтвердить прежний аккаунт. Синхронизация не началась. Проверьте список устройств там, где подтвердили вход. Телефон уже может быть в списке.</string>
+    <string name="connect_problem_other_hub">Не удалось подтвердить, что это прежний хаб и аккаунт. Задачи сохранены на телефоне. Войдите в прежний аккаунт или используйте его QR-код.</string>
     <string name="devices_title">Устройства</string>
     <string name="devices_this">Этот телефон</string>
     <string name="devices_online">На связи</string>

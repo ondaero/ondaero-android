@@ -83,6 +83,8 @@ import com.ondaero.android.BoardColumn
 import com.ondaero.android.BoardColumns
 import com.ondaero.android.R
 import com.ondaero.android.Sync
+import com.ondaero.android.NoteParts
+import androidx.compose.material.icons.rounded.Link
 import com.ondaero.android.TaskFields
 import com.ondaero.android.TaskGestures
 import com.ondaero.android.TaskPrefs
@@ -131,7 +133,7 @@ internal fun Draft.rebase(base: Draft, latest: Draft): Draft {
     val reminder = remindAtMs != base.remindAtMs || remindRepeat != base.remindRepeat
     return latest.copy(
         title = if (title != base.title) title else latest.title,
-        note = if (note != base.note) note else latest.note,
+        note = NoteParts.rebase(base.note, note, latest.note),
         listId = if (moved) listId else latest.listId,
         columnId = if (moved) columnId else latest.columnId,
         dueDate = if (scheduled) dueDate else latest.dueDate,
@@ -162,6 +164,7 @@ fun TaskSheet(
     task: Sync.Task,
     lists: List<Sync.TaskList>,
     close: () -> Unit,
+    openProject: (String) -> Unit,
     completed: (Sync.Task) -> Unit,
     deleted: (Sync.Task) -> Unit,
 ) {
@@ -208,11 +211,12 @@ fun TaskSheet(
     val ime = WindowInsets.isImeVisible
     LaunchedEffect(ime) { if (ime) sheet.expand() }
 
+    var destination by remember(task.id) { mutableStateOf<String?>(null) }
     fun finish() {
         if (finishing) return
         finishing = true
         asking = false
-        scope.launch { sheet.hide(); close() }
+        scope.launch { sheet.hide(); close(); destination?.let(openProject) }
     }
 
     fun cancel() {
@@ -336,17 +340,7 @@ fun TaskSheet(
                 RemindRow(draft.remindAtMs, words, prefs) { draft = draft.copy(remindAtMs = it, remindRepeat = draft.remindRepeat.takeIf { _ -> it != null }) }
                 if (draft.remindAtMs != null) RepeatRow(draft.remindRepeat) { draft = draft.copy(remindRepeat = it) }
                 AssigneeRow(task, draft.assigneeIds) { draft = draft.copy(assigneeIds = it) }
-                TaskSection(Icons.AutoMirrored.Rounded.List, stringResource(R.string.pl_note))
-                OutlinedTextField(
-                    draft.note, { draft = draft.copy(note = it) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 112.dp),
-                    readOnly = viewOnly,
-                    shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-                Spacer(Modifier.height(12.dp))
-                SubtasksBlock(draft.subtasks, viewOnly, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
+                SubtasksBlock(task.id, draft.subtasks, viewOnly, subtaskText, { subtaskText = it }) { draft = draft.copy(subtasks = it) }
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.device_hint), style = MaterialTheme.typography.labelMedium, color = palette.secondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -374,7 +368,65 @@ fun TaskSheet(
                 if (viewOnly) Box(Modifier.matchParentSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {})
                 }
                 Spacer(Modifier.height(8.dp))
-                FilesBlock(task)
+                val parts = remember(draft.note) { NoteParts.parse(draft.note) }
+                val tooLong = stringResource(R.string.note_too_long)
+                fun changeNote(next: NoteParts) {
+                    if (next.fits()) draft = draft.copy(note = next.encode())
+                    else android.widget.Toast.makeText(context, tooLong, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                TaskSection(Icons.AutoMirrored.Rounded.List, stringResource(R.string.pl_note))
+                val web = remember(parts.text) { com.ondaero.android.webNote(parts.text) }
+                var editNote by remember(task.id) { mutableStateOf(false) }
+                if (web.spans.isNotEmpty() && !editNote) {
+                    LinkedNote(web)
+                    if (!viewOnly) TextButton({ editNote = true }) {
+                        Text(stringResource(R.string.note_edit_text))
+                    }
+                } else OutlinedTextField(
+                    parts.text, { editNote = true; changeNote(parts.copy(text = it)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 112.dp),
+                    readOnly = viewOnly,
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text(stringResource(R.string.pl_note_hint)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                val projects = lists.filter { it.id.isNotBlank() && it.id != draft.listId &&
+                    (draft.listId != null || !it.default) && it.id !in parts.boards }
+                if (!viewOnly) {
+                    var picking by remember(task.id) { mutableStateOf(false) }
+                    Box {
+                        TextButton({ picking = true }, enabled = projects.isNotEmpty()) {
+                            Icon(Icons.Rounded.Link, null)
+                            Text(stringResource(R.string.note_project))
+                        }
+                        DropdownMenu(picking, { picking = false }) {
+                            projects.forEach { list ->
+                                DropdownMenuItem({ Text(list.taskPath(lists, spaces)) }, onClick = {
+                                    picking = false
+                                    changeNote(parts.toggle(NoteParts.project(list.id)))
+                                })
+                            }
+                        }
+                    }
+                }
+                parts.boards.forEach { id ->
+                    val target = lists.firstOrNull { it.id == id }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({
+                            destination = id
+                            cancel()
+                        }, Modifier.weight(1f), enabled = target != null) {
+                            Text("↗ " + (target?.taskPath(lists, spaces) ?: stringResource(R.string.note_unavailable)))
+                        }
+                        if (!viewOnly) IconButton({ changeNote(parts.toggle(NoteParts.project(id))) }) {
+                            Icon(Icons.Rounded.Close, stringResource(R.string.note_unlink))
+                        }
+                    }
+                }
+                FilesBlock(task, parts) { fileId ->
+                    val current = NoteParts.parse(draft.note)
+                    changeNote(current.toggle(NoteParts.pin(fileId)))
+                }
                 CommentsBlock(task)
                 Spacer(Modifier.height(12.dp))
                 androidx.compose.material3.HorizontalDivider(color = palette.secondary.copy(alpha = 0.25f))
@@ -391,7 +443,7 @@ fun TaskSheet(
     }
     if (asking) {
         AlertDialog(
-            onDismissRequest = { asking = false },
+            onDismissRequest = { destination = null; asking = false },
             title = { Text(stringResource(R.string.pl_discard_title)) },
             text = { Text(stringResource(R.string.pl_discard_body)) },
             confirmButton = {
@@ -400,7 +452,7 @@ fun TaskSheet(
             dismissButton = {
                 Row {
                     TextButton(::finish) { Text(stringResource(R.string.pl_discard), color = palette.danger) }
-                    TextButton({ asking = false }) { Text(stringResource(R.string.pl_keep_editing)) }
+                    TextButton({ destination = null; asking = false }) { Text(stringResource(R.string.pl_keep_editing)) }
                 }
             },
         )

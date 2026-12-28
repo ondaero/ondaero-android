@@ -32,6 +32,7 @@ internal class UnlockTasks(private val context: Context) : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         clear()
         if (intent.action != Intent.ACTION_USER_PRESENT) return
+        Routines.update(context,"unlock")
         queue.addAll(phoneTasks(Sync.tasks.value, Sync.person.value?.id))
         showNext()
     }
@@ -73,7 +74,7 @@ internal class UnlockTasks(private val context: Context) : BroadcastReceiver() {
             }
         }
         val params = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(10) }
         wm.addView(view, params)
         pill = view

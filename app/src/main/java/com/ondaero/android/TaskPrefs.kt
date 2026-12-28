@@ -29,6 +29,11 @@ object TaskPrefs {
         val calendarMode: CalendarMode = CalendarMode.Schedule,
         /** A reminder makes a sound (its own channel), or comes silently. */
         val sound: Boolean = true,
+        val popup: Boolean = true,
+        val wake: Boolean = true,
+        val lockTitle: Boolean = false,
+        /** Explicitly allow viewing and changing checklist items before authentication. */
+        val lockSteps: Boolean = false,
         /** "This evening", for a reminder: an hour of the day. */
         val eveningHour: Int = 19,
     )
@@ -55,6 +60,10 @@ object TaskPrefs {
             clock = enumOr(p.getString("clock", null), Clock.System),
             calendarMode = enumOr(p.getString("calendar_mode", null), CalendarMode.Schedule),
             sound = p.getBoolean("sound", true),
+            popup = p.getBoolean("popup", true),
+            wake = p.getBoolean("wake", true),
+            lockTitle = p.getBoolean("lock_title", false),
+            lockSteps = p.getBoolean("lock_steps", false),
             eveningHour = p.getInt("evening_hour", 19).coerceIn(16, 23),
         )
     }
@@ -69,6 +78,10 @@ object TaskPrefs {
             .putString("clock", next.clock.name)
             .putString("calendar_mode", next.calendarMode.name)
             .putBoolean("sound", next.sound)
+            .putBoolean("popup", next.popup)
+            .putBoolean("wake", next.wake)
+            .putBoolean("lock_title", next.lockTitle)
+            .putBoolean("lock_steps", next.lockSteps)
             // Settings no longer offered: what an earlier version kept is dropped.
             .remove("week_start")
             .remove("morning_hour")

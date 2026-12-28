@@ -75,7 +75,7 @@ import com.ondaero.android.Sync
 import com.ondaero.android.TaskPrefs
 
 private enum class Section(val title: Int) {
-    Main(R.string.pl_settings), Tasks(R.string.pl_set_tasks), Calendar(R.string.pl_set_calendar),
+    Routine(R.string.rt_title), Main(R.string.pl_settings), Tasks(R.string.pl_set_tasks), Calendar(R.string.pl_set_calendar),
     Alerts(R.string.pl_set_notifications), Syncing(R.string.link_sync), Devices(R.string.devices_title),
     Access(R.string.link_access), Look(R.string.look_title), Version(R.string.link_about),
 }
@@ -129,6 +129,7 @@ fun PlannerSettings(padding: PaddingValues, back: () -> Unit, connect: (Onboardi
             key(current) {
                 val state = if (current == Section.Main) menu else rememberLazyListState()
                 when (current) {
+                    Section.Routine -> RoutineScreen(padding, ::up)
                     Section.Look -> LookScreen(state, padding, ::up)
                     Section.Devices -> DevicesPage(state, padding, ::up)
                     Section.Access -> AccessSettings(state, padding, ::up)
@@ -188,6 +189,7 @@ private fun PreferencePage(
             }
             item {
                 GlassCard(rows = true) {
+                    Category(R.string.rt_title, Icons.Rounded.CalendarMonth, null) { openSection(Section.Routine) }
                     Category(R.string.pl_set_tasks, Icons.Rounded.CheckCircleOutline,
                         stringResource(R.string.link_start, starts[prefs.start.ordinal])) { openSection(Section.Tasks) }
                     Category(R.string.pl_set_calendar, Icons.Rounded.CalendarMonth, calendars[prefs.calendarMode.ordinal]) {
@@ -239,6 +241,43 @@ private fun PreferencePage(
                 if (allowed) Line(stringResource(R.string.pl_set_sound), { change { it.copy(sound = !prefs.sound) } }) {
                     Switch(prefs.sound, { on -> change { it.copy(sound = on) } })
                 }
+                if (allowed) {
+                    val overlay = remember(resumed) { Settings.canDrawOverlays(context) }
+                    fun popup(on: Boolean) {
+                        change { it.copy(popup = on) }
+                        if (on && !overlay) runCatching {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + context.packageName)))
+                        }
+                    }
+                    Line(stringResource(R.string.pl_popup), { popup(!(prefs.popup && overlay)) }) {
+                        Switch(prefs.popup && overlay, ::popup)
+                    }
+                    if (prefs.popup && overlay && prefs.sound) {
+                        Line(stringResource(R.string.pl_wake), { change { it.copy(wake = !prefs.wake) } }) {
+                            Switch(prefs.wake, { on -> change { it.copy(wake = on) } })
+                        }
+                        if (prefs.wake) Line(stringResource(R.string.pl_lock_title),
+                            { change { it.copy(lockTitle = !prefs.lockTitle) } }) {
+                            Switch(prefs.lockTitle, { on -> change { it.copy(lockTitle = on) } })
+                        }
+                        if (prefs.wake && prefs.lockTitle) {
+                            Line(stringResource(R.string.pl_lock_steps),
+                                { change { it.copy(lockSteps = !prefs.lockSteps) } }) {
+                                Switch(prefs.lockSteps, { on -> change { it.copy(lockSteps = on) } })
+                            }
+                            if (prefs.lockSteps) CardBlock {
+                                Text(stringResource(R.string.pl_lock_steps_hint), color = palette.secondary,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, if (prefs.sound) Alarms.CHANNEL else Alarms.QUIET_CHANNEL))
+                    }) { Text(stringResource(R.string.pl_lock_channel)) }
+                }
                 if (allowed && !exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) CardBlock {
                     Text(stringResource(R.string.pl_set_exact_off), color = palette.secondary,
                         style = MaterialTheme.typography.bodyMedium)
@@ -249,10 +288,13 @@ private fun PreferencePage(
                 }
                 if (allowed) CardBlock {
                     TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                        val submitted = Alarms.show(context, "test-" + System.currentTimeMillis(),
+                        val submitted = Alarms.show(context, Alarms.PREVIEW,
                             context.getString(R.string.pl_test_title), context.getString(R.string.pl_test_text))
                         testResult = if (submitted) R.string.pl_a11y_test_submitted else R.string.pl_a11y_test_failed
                     }) { Text(stringResource(R.string.pl_set_test)) }
+                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        testResult = if (Alarms.preview(context)) R.string.pl_test_wait else R.string.pl_a11y_test_failed
+                    }) { Text(stringResource(R.string.pl_test_delay)) }
                     testResult?.let { result ->
                         Text(stringResource(result), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodySmall, color = palette.secondary)

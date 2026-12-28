@@ -82,7 +82,7 @@ object Account {
         return Answer.In(
             token,
             answer.optString("device_id").ifEmpty { answer.optJSONObject("device")?.optString("id").orEmpty() },
-            answer.optString("person_id"),
+            (answer.opt("person_id") as? String).orEmpty(),
             answer.optBoolean("created"),
             answer.optJSONObject("device")?.optString("role")?.ifEmpty { null } ?: "owner",
             answer.optJSONObject("server")?.optString("name")?.ifBlank { null } ?: "Ondaero",
@@ -166,7 +166,7 @@ object Account {
     fun rejoin(configured: Boolean, previousFingerprint: String?, unknownPrevious: Boolean,
         previousCloud: Pair<String, String>?, origin: String, email: String): Rejoin = when {
         configured -> Rejoin.Paired
-        previousCloud != null -> if (previousCloud.first == origin && previousCloud.second.equals(email, ignoreCase = true))
+        previousCloud != null -> if (previousCloud.first == origin && email.isNotBlank() && previousCloud.second.equals(email, ignoreCase = true))
             Rejoin.Same else Rejoin.ClearFirst
         previousFingerprint != null || unknownPrevious -> Rejoin.ClearFirst
         else -> Rejoin.Fresh
@@ -239,7 +239,7 @@ object Account {
     fun keep(context: Context, origin: String, email: String, answer: Answer.In) {
         val rejoin = rejoin(context, origin, email)
         Sync.holdLocal(context, rejoin == Rejoin.Fresh)
-        Hub.keepCloud(context, origin, answer.hubName, answer.token, answer.role, Onboarding.email(email) ?: email)
+        Hub.keepCloud(context, origin, answer.hubName, answer.token, answer.role, Onboarding.email(email) ?: email, answer.personId)
         rememberRecovery(context, origin, email, 0L)
     }
 
@@ -374,16 +374,64 @@ object Account {
 
     // A cloud account's "Add a device" link (`ondaero://join?v=3&u=<origin>&c=<code>&n=<name>`).
 
+    /** A QR identifies the hub, never the owner. Only an approved join can establish the latter. */
+    internal data class QrJoin(val origin: String, val previous: Pair<String, String>?, val personId: String?) {
+        val fresh get() = previous == null
+
+        fun canRequest(): Boolean = if (previous == null) personId == null else
+            previous.first == origin && (!personId.isNullOrBlank() || Onboarding.email(previous.second) != null)
+
+        fun accepts(approvedId: String, email: String?): Boolean {
+            if (!canRequest() || approvedId.isBlank()) return false
+            if (previous == null) return true
+            if (!personId.isNullOrBlank()) return personId == approvedId
+            // Older versions remembered only the mailbox. Never compare two unknown mailboxes.
+            return Onboarding.email(previous.second) == email?.let(Onboarding::email)
+        }
+    }
+
+    private fun qrJoin(context: Context, origin: String): QrJoin? {
+        if (Hub.configured(context) || Hub.previousFingerprint(context) != null || Hub.unknownPrevious(context)) return null
+        return QrJoin(origin, Hub.previousCloud(context), Hub.cloudPersonId(context)).takeIf { it.canRequest() }
+    }
+
+    private fun profileEmail(text: String, personId: String): String? {
+        val user = body(text)?.optJSONObject("user") ?: return null
+        if (personId.isBlank() || user.opt("id") != personId) return null
+        return (user.opt("email") as? String)?.let(Onboarding::email)
+    }
+
+    // Use the newly issued credential only with the verified origin. Do not start sync to identify the account.
+    private fun profileEmail(client: OkHttpClient, origin: String, answer: Answer.In): String? = runCatching {
+        val request = Request.Builder().url("$origin/api/v1/me")
+            .header("Authorization", "Bearer ${answer.token}").build()
+        client.newCall(request).execute().use {
+            if (it.isSuccessful) profileEmail(it.body?.string().orEmpty(), answer.personId) else null
+        }
+    }.getOrNull()
+
+    /** Re-check the signed-out state after waiting for the owner and before touching any local data. */
+    internal fun finishQrJoin(
+        client: OkHttpClient, attempt: QrJoin, answer: Answer.In, current: () -> QrJoin?,
+        save: (email: String, fresh: Boolean) -> Unit,
+    ): Joining.Step {
+        // Only a phone signed out before we started remembering person IDs needs a profile lookup.
+        val legacy = !attempt.fresh && attempt.personId.isNullOrBlank()
+        val email = if (legacy) profileEmail(client, attempt.origin, answer) else attempt.previous?.second
+        if (attempt != current() || !attempt.accepts(answer.personId, email)) {
+            // Approval can reuse an existing device. Deleting it would also revoke its API keys.
+            return Joining.Step.Failed(Joining.Problem.UnverifiedAccount)
+        }
+        save(email.orEmpty(), attempt.fresh)
+        return Joining.Step.Done
+    }
+
     /** Joins the account of [ticket] (a cloud link): the code's proof, then a yes on the inviting device. Blocking. */
     fun join(context: Context, ticket: Joining.Ticket, step: (Joining.Step) -> Unit) {
         val origin = ticket.cloud ?: return
         val fail = { problem: Joining.Problem -> step(Joining.Step.Failed(problem)) }
-        // The kept tasks of another hub or account never go to this one (the account's e-mail is not known yet).
-        when (rejoin(context, origin, "")) {
-            Rejoin.Paired -> return
-            Rejoin.ClearFirst, Rejoin.Same -> return fail(Joining.Problem.OtherHub)
-            Rejoin.Fresh -> Unit
-        }
+        if (Hub.configured(context)) return
+        val attempt = qrJoin(context, origin) ?: return fail(Joining.Problem.OtherHub)
         step(Joining.Step.Connecting)
         val client = client(context, origin) ?: return fail(Joining.Problem.NotReached)
         val info = info(context, origin)?.takeIf { it.cloud } ?: return fail(Joining.Problem.NotReached)
@@ -413,9 +461,11 @@ object Account {
             val started = System.currentTimeMillis()
             when (val answer = waitFor(context, origin, joinId)) {
                 is Answer.In -> {
-                    Sync.holdLocal(context, true)
-                    Hub.keepCloud(context, origin, answer.hubName.ifBlank { ticket.name }, answer.token, answer.role, "")
-                    step(Joining.Step.Done)
+                    step(finishQrJoin(client, attempt, answer, { qrJoin(context, origin) }) { email, fresh ->
+                        Sync.holdLocal(context, fresh)
+                        Hub.keepCloud(context, origin, answer.hubName.ifBlank { ticket.name }, answer.token, answer.role,
+                            email, answer.personId)
+                    })
                     return
                 }
                 Answer.Denied -> return fail(Joining.Problem.Denied)

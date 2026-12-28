@@ -83,6 +83,10 @@ object Hub {
         return origin to prefs(context).getString("previous_account", null).orEmpty()
     }
 
+    /** Kept across sign-out with the cloud tasks. Older installs only have the e-mail. */
+    fun cloudPersonId(context: Context): String? =
+        prefs(context).getString("cloud_person_id", null)?.takeIf { it.isNotBlank() }
+
     /** Tasks kept from a hub whose certificate is not known (left with an earlier version). */
     fun unknownPrevious(context: Context): Boolean =
         previousFingerprint(context) == null && prefs(context).getBoolean("was_paired", false)
@@ -149,6 +153,7 @@ object Hub {
             .remove("was_paired")
             .remove("previous_fingerprint")
             .remove("previous_cloud").remove("previous_account").remove("account_email")
+            .remove("cloud_person_id")
             .putString("hub_name", name)
             .putString("device_token", token)
             .putString("role", role)
@@ -159,13 +164,14 @@ object Hub {
     }
 
     /** Signed in to a cloud hub at [origin] as the account of [email]. */
-    fun keepCloud(context: Context, origin: String, name: String, token: String, role: String, email: String) {
+    fun keepCloud(context: Context, origin: String, name: String, token: String, role: String, email: String, personId: String) {
         prefs(context).edit()
             .record(HubRecord.Cloud(origin))
             .remove("was_paired")
             .remove("previous_fingerprint")
             .remove("previous_cloud").remove("previous_account")
             .putString("account_email", email)
+            .putString("cloud_person_id", personId)
             .putString("hub_name", name)
             .putString("device_token", token)
             .putString("role", role)
@@ -191,12 +197,16 @@ object Hub {
     }
 
     /** This phone forgets the hub (it was removed there, or the person disconnected it). */
-    fun forget(context: Context) {
+    fun forget(context: Context, person: Sync.Person? = null) {
         val cloud = record(context) as? HubRecord.Cloud
         val edit = prefs(context).edit()
         if (cloud != null) {
             // The account's tasks stay here: they may go back only to the same account.
-            edit.putString("previous_cloud", cloud.origin).putString("previous_account", accountEmail(context).orEmpty())
+            // A session opened before we stored person IDs may still have its signed-in profile.
+            val id = cloudPersonId(context) ?: person?.id
+            val email = person?.takeIf { it.id == id }?.email ?: accountEmail(context)
+            edit.putString("previous_cloud", cloud.origin).putString("previous_account", email.orEmpty())
+                .putString("cloud_person_id", id)
                 .remove("previous_fingerprint").putBoolean("was_paired", false)
         } else {
             val left = fingerprint(context).ifBlank { null } ?: previousFingerprint(context)
@@ -212,7 +222,7 @@ object Hub {
     /** The kept tasks were cleared: any hub may be joined now. */
     fun clearPrevious(context: Context) {
         prefs(context).edit().remove("previous_fingerprint").remove("was_paired").remove("previous_cloud")
-            .remove("previous_account").apply()
+            .remove("previous_account").remove("cloud_person_id").apply()
     }
 
     /**

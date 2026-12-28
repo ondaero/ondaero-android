@@ -42,7 +42,7 @@ object Joining {
         val emailSignin: Boolean = false,
     )
 
-    enum class Problem { NotReached, WrongCode, TooManyTries, Denied, Expired, NotSameHub, OtherHub, AlreadySetUp, EmailTaken, BadField }
+    enum class Problem { NotReached, WrongCode, TooManyTries, Denied, Expired, NotSameHub, OtherHub, UnverifiedAccount, AlreadySetUp, EmailTaken, BadField }
 
     /** Whether a code may be used now, with tasks from a hub this phone left (or was removed from) still on it. */
     sealed interface Rejoin {
